@@ -22,8 +22,8 @@
     compensativo: "Recupero compensativo", l104: "Permesso L. 104/92", riposo: "Riposo medico", convalescenza: "Licenza di convalescenza", altra: "Altro" };
   const MEDICA = ["riposo", "convalescenza"];
   const KEY = "sq_uid";
-  // lq/lg/lt/ls = cerca, gruppo, tipo e ordine delle Licenze · sel = id scelti per la stampa dei nullaosta
-  const S = { me: null, view: "me", day: null, grp: "", lic: "todo", lq: "", lg: "", lt: "", ls: "dal", sel: new Set(), reopen: null, back: null, last: 0 };
+  // lq/lg/lt/ls = cerca, gruppo, tipo e ordine delle Licenze · sel = id scelti per la stampa dei nullaosta · cfiTab = rank|plan
+  const S = { me: null, view: "me", day: null, grp: "", lic: "todo", lq: "", lg: "", lt: "", ls: "dal", sel: new Set(), cfiTab: "rank", cfiWarn: [], reopen: null, back: null, last: 0 };
 
   const $ = (s, r = document) => r.querySelector(s);
   const app = $("#app"), nav = $("#nav"), dlg = $("#sheet"), toastEl = $("#toast");
@@ -209,10 +209,10 @@
   }
 
   const navView = (v, views) =>
-    [["oggi", "squares-four", "Oggi"], ["personale", "users-three", "Personale"], ["me", "user", "Io"]]
+    [["oggi", "squares-four", "Oggi"], ["cfi", "calendar-check", "CFI"], ["personale", "users-three", "Personale"], ["me", "user", "Io"]]
       .filter(([k]) => views[k])
       .map(([k, i, l]) => `<button data-act="view" data-v="${k}" class="${v === k ? "on" : ""}">${icon(i)}<span>${l}</span></button>`)
-      .join("") + (v !== "me" && isAdmin(S.me) ? `<button class="plus" data-act="add" aria-label="Assegna">${icon("plus")}</button>` : "");
+      .join("") + (v !== "me" && v !== "cfi" && isAdmin(S.me) ? `<button class="plus" data-act="add" aria-label="Assegna">${icon("plus")}</button>` : "");
 
   function statusCard(acts, d) {
     const a = acts[0], t = a ? tipo(a) : PRESENTE;
@@ -236,8 +236,12 @@
   };
 
   function meView() {
-    const d = today(), mine = upcoming(S.me.id);
-    return statusCard(actsOn(S.me.id, d), d) +
+    const d = today(), mine = upcoming(S.me.id), r = cfiRankMap(false).get(S.me.id);
+    const cfiCard = r ? `<div class="row tap rise" style="--d:2;--c:#38bdf8;margin-bottom:12px" data-act="cfiPerson" data-id="${S.me.id}">
+      <span class="tag">${icon("calendar-check")}</span>
+      <span class="row-t"><b>CFI · ${r.tot} ${r.tot === 1 ? "giornata" : "giornate"}</b><small>${r.fer} feriali · ${r.we} sab/dom · ${r.pts} pt · #${r.rank} in classifica</small></span>
+      ${icon("caret-right")}</div>` : "";
+    return statusCard(actsOn(S.me.id, d), d) + cfiCard +
       `<button class="cta wide rise" style="--d:2" data-act="add" data-who="${S.me.id}"><span>Nuovo impegno</span><b>${icon("plus")}</b></button>` +
       (mine.length ? `<h2 class="sec rise" style="--d:3">Prossimi</h2><div class="list">${mine.map(actRow).join("")}</div>` : "");
   }
@@ -288,6 +292,7 @@
       </div>
       <div class="chips rise" style="--d:3">
         ${isToday ? "" : `<button class="chip back" data-act="today">${icon("calendar-dots")}Oggi</button>`}
+        ${(() => { const n = all.filter((p) => (cfiObj().days[p.id] || []).includes(d)).length; return n ? `<button class="chip" style="--c:#38bdf8" data-act="view" data-v="cfi">${icon("calendar-check")}CFI<b>${n}</b></button>` : ""; })()}
         ${Object.keys(TIPI).filter((k) => counts[k]).map((k) => `<span class="chip" style="--c:${TIPI[k].c}">${icon(TIPI[k].i)}${TIPI[k].l}<b>${counts[k]}</b></span>`).join("")}
       </div>
       ${ass.length ? `<h2 class="sec rise" style="--d:4">Assenti</h2><div class="list">${rows(ass, 5)}</div>` : ""}
@@ -297,12 +302,13 @@
   }
 
   function personaleView() {
-    const d = today(), all = people(), ctl = controllo();
+    const d = today(), all = people(), ctl = controllo(), rk = cfiRankMap(false);
     const pRow = (p, i) => {
-      const s = statusOf(p.id, d);
+      const s = statusOf(p.id, d), r = rk.get(p.id);
+      const cfiTxt = r && r.tot ? `CFI ${r.tot}g (#${r.rank})` : "";
       return `<div class="row tap rise" style="--d:${Math.min(i, 8) + 2};--c:${s.c}" data-act="person" data-id="${p.id}" data-name="${esc(norm(fullName(p) + " " + p.nome + " " + p.cognome))}">
           <span class="av">${initials(p)}</span>
-          <span class="row-t"><b>${esc(fullName(p))}${isAdmin(p) ? " " + icon("crown") : ""}</b><small>${[s.l, ruolo(p)].filter(Boolean).join(" · ")}</small></span>
+          <span class="row-t"><b>${esc(fullName(p))}${isAdmin(p) ? " " + icon("crown") : ""}</b><small>${[s.l, ruolo(p), cfiTxt].filter(Boolean).join(" · ")}</small></span>
           ${icon("caret-right")}
         </div>`;
     };
@@ -451,7 +457,7 @@
     }
     // Aiutante: solo Licenze · Cte: niente "Io" (figure di controllo, non effettivi)
     const staff = isStaff(S.me) && !isAiut(S.me), views = isAiut(S.me) ? { licenze: licenzeView }
-      : { ...(staff && { oggi: oggiView, personale: personaleView, richieste: richiesteView }), ...(!isCte(S.me) && { me: meView }) };
+      : { ...(staff && { oggi: oggiView, cfi: cfiView, personale: personaleView, richieste: richiesteView }), ...(!isCte(S.me) && { me: meView }) };
     const v = views[S.view] ? S.view : home(S.me);
     app.classList.toggle("wide", v === "licenze");
     app.innerHTML = header() + pushBar() + views[v]();
@@ -491,7 +497,7 @@
   function personSheet(id) {
     const p = byId(id);
     if (!p) return closeSheet();
-    const s = statusOf(id, today()), mine = upcoming(id), self = id === S.me.id, adm = isAdmin(S.me);
+    const s = statusOf(id, today()), mine = upcoming(id), self = id === S.me.id, adm = isAdmin(S.me), r = cfiRankMap(false).get(id);
     // admin, capi, funzioni (Cte/Aiutante) ed eliminazione: solo il comandante
     const cmdTools = !isCmd(S.me) ? "" : `
         <button data-act="admin" data-id="${id}" class="${p.admin ? "on" : ""}" ${self ? "disabled" : ""}>${icon("crown")}<span>Admin</span></button>
@@ -503,6 +509,10 @@
     sheet(`
       <div class="sh-head"><span class="av lg" style="--c:${s.c}">${initials(p)}</span>
         <div><b>${esc(fullName(p))}</b><small>${[s.l, ruolo(p)].filter(Boolean).join(" · ")}</small></div></div>
+      ${r ? `<div class="row tap" style="--c:#38bdf8;margin-bottom:12px" data-act="cfiPerson" data-id="${id}">
+        <span class="tag">${icon("calendar-check")}</span>
+        <span class="row-t"><b>CFI · ${r.tot} gg (${r.we} sab/dom)</b><small>Rank #${r.rank} · ${r.fer} feriali · ${r.pts} pt (2× WE)</small></span>
+        ${icon("caret-right")}</div>` : ""}
       ${adm || self ? `<button class="cta wide" data-act="add" data-who="${id}"><span>Nuovo impegno</span><b>${icon("plus")}</b></button>` : ""}
       ${mine.length ? `<div class="list mt">${mine.map(actRow).join("")}</div>` : ""}
       ${adm ? `<div class="tools">
@@ -556,6 +566,462 @@
       : on.slice(0, 2).map((x) => { const p = byId(x.value); return `${p.cognome} ${p.nome[0] || ""}.`; }).join(", ");
     w.querySelector(".chi-n").textContent = on.length || "";
     w.classList.toggle("set", on.length > 0);
+  }
+
+  /* ---------- CFI (Compenso Forfettario di Impiego): contatore, classifica e pianificazione equa ---------- */
+
+  function nextMonday(s) {
+    const w = parse(s).getDay();
+    return addDays(s, w === 1 ? 0 : w === 0 ? 1 : 8 - w);
+  }
+
+  function ensurePlan(c) {
+    c.days = c.days || {};
+    c.adj = c.adj || {};
+    c.rankMode = c.rankMode || "days";
+    if (!c.plan || !c.plan.dal) {
+      const dal = nextMonday(today()), al = addDays(dal, 27);
+      c.plan = {
+        dal, al, posti: 8, we: false, noFest: true, minConsec: 3,
+        pool: people().map((p) => p.id),
+        periods: CFI.creaSottoperiodi(dal, al, 8, false, true),
+        locks: {}, rules: [], assign: {}
+      };
+    }
+    c.plan.periods = c.plan.periods || [];
+    c.plan.locks = c.plan.locks || {};
+    c.plan.rules = c.plan.rules || [];
+    c.plan.assign = c.plan.assign || {};
+    if (!c.plan.pool || !c.plan.pool.length) c.plan.pool = people().map((p) => p.id);
+    return c;
+  }
+
+  const cfiObj = () => ensurePlan(Store.tables.cfi = Store.tables.cfi || {});
+  const mutCfi = (fn, msg) => Store.mutate("cfi", (c) => { ensurePlan(c); return fn(c); }, msg);
+  const cfiRankMap = (incPlan = false) => {
+    const c = cfiObj(), l = CFI.classificaCfi(people(), c, c.rankMode, incPlan);
+    return new Map(l.map((r) => [r.id, r]));
+  };
+
+  function groupRanges(days) {
+    const s = [...new Set(days || [])].sort(), out = [];
+    for (const d of s) {
+      const last = out[out.length - 1];
+      if (last && addDays(last.al, 1) === d) { last.al = d; last.n++; if (CFI.isWe(d)) last.we++; }
+      else out.push({ dal: d, al: d, n: 1, we: CFI.isWe(d) ? 1 : 0 });
+    }
+    return out.reverse();
+  }
+
+  function cfiRankRow(r, i, showPlan) {
+    const p = r.p, s = statusOf(p.id, today());
+    const pBadge = showPlan && r.planTot ? ` <span class="st si">+${r.planTot} bozza</span>` : "";
+    return `<div class="row tap rise" style="--d:${Math.min(i, 8) + 2};--c:${s.c}" data-act="cfiPerson" data-id="${p.id}" data-name="${esc(norm(fullName(p) + " " + p.nome + " " + p.cognome))}">
+      <span class="cfi-rk rk-${Math.min(r.rank, 4)}">#${r.rank}</span>
+      <span class="row-t"><b>${esc(fullName(p))}</b><small>${[ruolo(p), `${r.fer} fer · ${r.we} we · ${r.pts} pt`].filter(Boolean).join(" · ")}${pBadge}</small></span>
+      <span class="cfi-num"><b>${r.tot}</b><small>gg</small></span>
+    </div>`;
+  }
+
+  function cfiView() {
+    const c = cfiObj(), all = people(), adm = isAdmin(S.me), tab = S.cfiTab === "plan" ? "plan" : "rank";
+    const topSeg = `<div class="seg rise"><button data-act="cfiTab" data-t="rank" class="${tab === "rank" ? "on" : ""}">Classifica & Contatore</button>
+      <button data-act="cfiTab" data-t="plan" class="${tab === "plan" ? "on" : ""}">Pianifica & Turni</button></div>`;
+
+    if (tab === "rank") {
+      const hasPlan = Object.values(c.plan.assign || {}).some((m) => Object.keys(m || {}).length > 0);
+      const list = CFI.classificaCfi(all, c, c.rankMode, false).filter((r) => !S.grp || grp(r.p) === S.grp);
+      const totG = list.reduce((s, r) => s + r.tot, 0), totWe = list.reduce((s, r) => s + r.we, 0);
+      const avg = list.length ? (totG / list.length).toFixed(1) : "0";
+      const isPts = c.rankMode === "pts";
+      return `${topSeg}
+        <div class="bento">
+          <div class="shell rise" style="--d:1"><div class="core kpi">
+            <div class="eyebrow"><i class="dot" style="--c:#38bdf8"></i>Totale CFI</div>
+            <div class="num" style="color:#38bdf8">${totG}<small>gg</small></div>
+            <div class="cfi-sub">${totWe} weekend · media ${avg} gg/pers.</div>
+          </div></div>
+          <div class="shell rise" style="--d:2"><div class="core kpi tap" data-act="cfiMode">
+            <div class="eyebrow"><i class="dot" style="--c:#fbbf24"></i>Ordine ranking</div>
+            <div class="cfi-mode-t">${isPts ? "Peso 2× WE" : "Giorni + WE"}</div>
+            <div class="cfi-sub">${isPts ? "D.P.R. 56/2022: sab/dom = 2× fer." : "Giorni assoluti (spareggio più WE)"} · tocca per cambiare</div>
+          </div></div>
+        </div>
+        <div class="seg grp rise" style="margin-top:14px">${[["", "Tutti"], ["officina", "Officina"], ["tecnica", "Sez. Tecnica"]].map(([k, l]) =>
+          `<button data-act="filtro" data-g="${k}" class="${S.grp === k ? "on" : ""}">${l}</button>`).join("")}</div>
+        ${adm ? `<button class="cta wide rise" style="--d:3" data-act="cfiAdd"><span>Segna giornate CFI</span><b>${icon("plus")}</b></button>` : ""}
+        <div class="search rise" style="--d:3;margin-bottom:12px">${icon("magnifying-glass")}<input type="search" placeholder="Cerca persona" data-input="q" autocomplete="off"></div>
+        <h2 class="sec rise" style="--d:4">Classifica CFI<b>${list.length}</b>${hasPlan ? `<small style="margin-left:auto;text-transform:none;letter-spacing:0">Contatori confermati</small>` : ""}</h2>
+        <div class="list">${list.map((r, i) => cfiRankRow(r, i, false)).join("")}</div>`;
+    }
+
+    // Tab "plan": strumento di distribuzione equa, sottoperiodi con posti dedicati, vincoli, cambi e sostituzioni
+    const pl = c.plan, periods = pl.periods || [], poolIds = new Set(pl.pool || []);
+    const poolPeople = all.filter((p) => poolIds.has(p.id));
+    const nLocks = Object.values(pl.locks || {}).filter((l) => (l.minW || l.maxW || (l.noDates && l.noDates.length) || Object.keys(l.p || {}).length)).length;
+    const simRank = CFI.classificaCfi(poolPeople.length ? poolPeople : all, c, c.rankMode, true);
+    const rMap = new Map(simRank.map((r) => [r.id, r]));
+    const hasAssign = periods.some((per) => Object.keys((pl.assign && pl.assign[per.id]) || {}).length > 0);
+
+    const perCfgRows = periods.map((per) => {
+      const act = CFI.giorniAttivi(per, pl.noFest !== false);
+      return `<div class="cfi-per-r">
+        <div class="cfi-per-h">
+          <b>${esc(per.label)}</b>
+          <span>${fmt(per.dal)} – ${fmt(per.al)} <small>(${act.length} gg)</small></span>
+          ${adm ? `<button class="icon-btn sm" data-act="cfiDelPer" data-p="${per.id}" title="Rimuovi sottoperiodo">${icon("trash")}</button>` : ""}
+        </div>
+        <div class="cfi-per-ctl">
+          <span class="cfi-step">
+            <small>Posti</small>
+            <button type="button" data-act="cfiPerPosti" data-p="${per.id}" data-d="-1" ${adm ? "" : "disabled"}>−</button>
+            <b>${per.posti}</b>
+            <button type="button" data-act="cfiPerPosti" data-p="${per.id}" data-d="1" ${adm ? "" : "disabled"}>+</button>
+          </span>
+          <button type="button" class="chip ${per.we ? "on" : ""}" style="--c:#fbbf24" data-act="cfiPerWe" data-p="${per.id}" ${adm ? "" : "disabled"}>
+            ${icon("sun-horizon")}${per.we ? "Lun–Dom" : "Lun–Ven"}
+          </button>
+          <button type="button" class="chip" data-act="cfiPerDays" data-p="${per.id}">
+            ${icon("calendar-blank")}Giorni (${act.length})
+          </button>
+        </div>
+      </div>`;
+    }).join("");
+
+    const turniBlocks = periods.map((per) => {
+      const act = CFI.giorniAttivi(per, pl.noFest !== false), m = (pl.assign && pl.assign[per.id]) || {};
+      const pids = Object.keys(m).filter((id) => byId(id) && m[id] && m[id].length).sort((a, b) => fullName(byId(a)).localeCompare(fullName(byId(b)), "it"));
+      const occs = act.map((d) => pids.filter((id) => m[id].includes(d)).length);
+      const minO = occs.length ? Math.min(...occs) : 0, maxO = occs.length ? Math.max(...occs) : 0;
+      const occTxt = minO === maxO ? `${maxO}/${per.posti} posti` : `${minO}–${maxO}/${per.posti} posti`;
+      const occCls = maxO > per.posti ? "no" : minO === per.posti ? "si" : "attesa";
+      const rows = pids.map((pid) => {
+        const p = byId(pid), ds = m[pid].slice().sort(), r = rMap.get(pid);
+        const full = ds.length === act.length && ds.every((d, i) => d === act[i]);
+        const dTxt = full ? `${ds.length} gg (${per.we ? "lun–dom" : "lun–ven"})` : `${ds.length} gg (${fmt(ds[0])}–${fmt(ds[ds.length - 1])})`;
+        const shortWarn = ds.length < (pl.minConsec || 3) ? ` <span class="st no">&lt;${pl.minConsec || 3}gg</span>` : "";
+        return `<div class="cfi-ass-r">
+          <div class="row-t" data-act="cfiPerson" data-id="${pid}" style="cursor:pointer">
+            <b>${esc(fullName(p))}</b>
+            <small>${dTxt}${shortWarn}${r ? ` · Tot ${r.tot}g (${r.we} we) · #${r.rank}` : ""}</small>
+          </div>
+          ${adm ? `<div class="cfi-ass-act">
+            <button class="chip" style="--c:#38bdf8" data-act="cfiSub" data-p="${per.id}" data-id="${pid}" title="Sostituisci o scambia turno">${icon("arrows-left-right")}Cambia</button>
+            <button class="icon-btn sm" data-act="cfiRemAss" data-p="${per.id}" data-id="${pid}" aria-label="Rimuovi">${icon("x")}</button>
+          </div>` : ""}
+        </div>`;
+      }).join("");
+      return `<div class="shell rise"><div class="core cfi-turn-box">
+        <div class="cfi-turn-h">
+          <div><b>${esc(per.label)} · ${fmt(per.dal)} – ${fmt(per.al)}</b><span class="st ${occCls}">${occTxt}</span></div>
+          ${adm ? `<button class="chip" style="--c:#34d399" data-act="cfiPerAddP" data-p="${per.id}">${icon("user-plus")}Aggiungi</button>` : ""}
+        </div>
+        ${rows ? `<div class="cfi-ass-list">${rows}</div>` : `<p class="cfi-sub" style="margin:8px 0 0">Nessun assegnato in ${esc(per.label)}</p>`}
+      </div></div>`;
+    }).join("");
+
+    return `${topSeg}
+      <div class="shell rise" style="--d:1"><div class="core">
+        <div class="eyebrow" style="margin-bottom:10px">${icon("sliders")}1. Periodo e parametri base</div>
+        <form id="cfiPlanForm" class="add">
+          <div class="dates">
+            <label><small>Dal</small><input type="date" name="dal" value="${pl.dal}" ${adm ? "" : "disabled"}></label>
+            <label><small>Al</small><input type="date" name="al" value="${pl.al}" min="${pl.dal}" ${adm ? "" : "disabled"}></label>
+          </div>
+          <div class="dates">
+            <label><small>Posti default</small><input type="number" name="posti" min="1" max="50" value="${pl.posti || 8}" ${adm ? "" : "disabled"}></label>
+            <label><small>Min. gg di fila</small><input type="number" name="minConsec" min="1" max="14" value="${pl.minConsec || 3}" ${adm ? "" : "disabled"}></label>
+          </div>
+          <div class="cfi-checks">
+            <label class="cfi-chk"><input type="checkbox" name="we" ${pl.we ? "checked" : ""} ${adm ? "" : "disabled"}><span>Includi weekend (sab/dom) di default</span></label>
+            <label class="cfi-chk"><input type="checkbox" name="noFest" ${pl.noFest !== false ? "checked" : ""} ${adm ? "" : "disabled"}><span>Escludi festivi infrasettimanali</span></label>
+          </div>
+          ${adm ? `<div class="req-act" style="padding:0">
+            <button class="ghost" type="submit">${icon("arrows-clockwise")}<span>Imposta settimane</span></button>
+            <button class="ghost" type="button" data-act="cfiAddPer">${icon("plus")}<span>Sottoperiodo</span></button>
+          </div>` : ""}
+        </form>
+      </div></div>
+
+      <h2 class="sec rise" style="--d:2">2. Sottoperiodi e posizioni<b>${periods.length}</b></h2>
+      <div class="list rise" style="--d:2">${perCfgRows || `<p class="empty">Imposta le date sopra</p>`}</div>
+
+      <h2 class="sec rise" style="--d:3">3. Persone e vincoli</h2>
+      <div class="cfi-vinc-bar rise" style="--d:3">
+        <button class="ghost" data-act="cfiPool">${icon("users-three")}<span>Persone (${poolPeople.length}/${all.length})</span></button>
+        <button class="ghost" data-act="cfiLocks">${icon("lock-key")}<span>Vincoli (${nLocks})</span></button>
+        <button class="ghost" data-act="cfiRules">${icon("scales")}<span>Regole (${(pl.rules || []).length})</span></button>
+      </div>
+
+      ${adm ? `<button class="cta wide rise" style="--d:4;margin-top:14px" data-act="cfiGen">
+        <span>Genera bozza distribuzione equa</span><b>${icon("sparkle")}</b>
+      </button>` : ""}
+
+      ${S.cfiWarn && S.cfiWarn.length ? `<div class="cfi-warn rise">${S.cfiWarn.map((w) => `<div>${icon("warning")} ${esc(w)}</div>`).join("")}</div>` : ""}
+
+      <h2 class="sec rise" style="--d:5">4. Bozza turni & sostituzioni</h2>
+      <div class="list rise" style="--d:5">${turniBlocks}</div>
+
+      ${adm && hasAssign ? `<div class="req-act rise" style="margin-top:14px;padding:0">
+        <button class="ghost" data-act="cfiClearPlan">${icon("trash")}<span>Svuota bozza</span></button>
+        <button class="ghost yes" data-act="cfiApply">${icon("check-circle")}<span>Conferma nei contatori</span></button>
+      </div>` : ""}
+
+      <h2 class="sec rise" style="--d:6">5. Classifica con bozza (${c.rankMode === "pts" ? "Peso 2× WE" : "Giorni + WE"})<b>${simRank.length}</b></h2>
+      <div class="list rise" style="--d:6">${simRank.map((r, i) => cfiRankRow(r, i, true)).join("")}</div>`;
+  }
+
+  function cfiPersonSheet(id) {
+    const p = byId(id);
+    if (!p) return closeSheet();
+    const c = cfiObj(), adm = isAdmin(S.me), r = cfiRankMap(false).get(id) || { tot: 0, fer: 0, we: 0, pts: 0, rank: "-" };
+    const adj = (c.adj && c.adj[id]) || { fer: 0, we: 0 };
+    const ranges = groupRanges(c.days[id] || []);
+    const d0 = today();
+    sheet(`
+      <div class="sh-head"><span class="av lg" style="--c:#38bdf8">${initials(p)}</span>
+        <div><b>${esc(fullName(p))}</b><small>Rank #${r.rank} · ${r.tot} gg CFI (${r.fer} fer + ${r.we} we) · ${r.pts} pt</small></div></div>
+      ${adm ? `<div class="shell" style="margin-bottom:12px"><div class="core">
+        <div class="eyebrow" style="margin-bottom:10px">Contatore pregresso manuale</div>
+        <div class="cfi-per-ctl" style="justify-content:space-between">
+          <span class="cfi-step"><small>Feriali</small>
+            <button type="button" data-act="cfiAdj" data-id="${id}" data-k="fer" data-d="-1">−</button>
+            <b>${adj.fer || 0}</b>
+            <button type="button" data-act="cfiAdj" data-id="${id}" data-k="fer" data-d="1">+</button>
+          </span>
+          <span class="cfi-step"><small>Weekend</small>
+            <button type="button" data-act="cfiAdj" data-id="${id}" data-k="we" data-d="-1">−</button>
+            <b>${adj.we || 0}</b>
+            <button type="button" data-act="cfiAdj" data-id="${id}" data-k="we" data-d="1">+</button>
+          </span>
+        </div>
+      </div></div>
+      <form id="cfiAddForm" class="add" style="margin-bottom:14px">
+        <input type="hidden" name="p" value="${id}">
+        <div class="eyebrow">Segna periodo / giornate CFI</div>
+        <div class="dates">
+          <label><small>Dal</small><input type="date" name="dal" value="${d0}"></label>
+          <label><small>Al</small><input type="date" name="al" value="${d0}" min="${d0}"></label>
+        </div>
+        <div class="cfi-checks">
+          <label class="cfi-chk"><input type="checkbox" name="we"><span>Includi sabato e domenica</span></label>
+          <label class="cfi-chk"><input type="checkbox" name="noFest" checked><span>Escludi festivi infrasettimanali</span></label>
+        </div>
+        <button class="cta wide" type="submit"><span>Aggiungi giornate CFI</span><b>${icon("plus")}</b></button>
+      </form>` : ""}
+      <div class="eyebrow" style="margin:12px 4px 8px">Periodi e giornate registrate (${(c.days[id] || []).length} gg)</div>
+      ${ranges.length ? `<div class="list">${ranges.map((g) => `<div class="row" style="--c:#38bdf8">
+        <span class="tag">${icon("calendar-check")}</span>
+        <span class="row-t"><b>${g.dal === g.al ? fmt(g.dal, { weekday: "short", day: "numeric", month: "short", year: "numeric" }) : `${fmt(g.dal)} – ${fmt(g.al)}`}</b>
+          <small>${g.n} ${g.n === 1 ? "giorno" : "giorni"}${g.we ? ` (${g.we} sab/dom)` : ""}</small></span>
+        ${adm ? `<button class="icon-btn sm" data-act="cfiDelRange" data-id="${id}" data-dal="${g.dal}" data-al="${g.al}" aria-label="Rimuovi">${icon("x")}</button>` : ""}
+      </div>`).join("")}</div>` : `<p class="empty" style="padding:18px 0">Nessuna giornata puntuale registrata</p>`}`);
+    S.reopen = () => cfiPersonSheet(id);
+  }
+
+  function cfiAddSheet() {
+    const d0 = today();
+    sheet(`
+      <form id="cfiAddForm" class="add" novalidate>
+        <h3>Segna giornate CFI</h3>
+        <div class="chi">
+          <button type="button" class="chi-btn" data-act="chi">${icon("users-three")}<span class="chi-l">Chi</span><b class="chi-n"></b>${icon("caret-down")}</button>
+          <div class="chi-pane">
+            <div class="search">${icon("magnifying-glass")}<input type="search" placeholder="Cerca" data-input="q" autocomplete="off"></div>
+            <label class="chi-r all" data-name=""><input type="checkbox" data-change="all"><span class="av">${icon("users-three")}</span><span>Tutti</span>${icon("check")}</label>
+            <div class="chi-list">${people().map((x) => `<label class="chi-r" data-name="${esc(norm(fullName(x) + " " + x.nome + " " + x.cognome))}">
+              <input type="checkbox" name="p" value="${x.id}"><span class="av">${initials(x)}</span><span>${esc(fullName(x))}</span>${icon("check")}</label>`).join("")}</div>
+          </div>
+        </div>
+        <div class="dates">
+          <label><small>Dal</small><input type="date" name="dal" value="${d0}"></label>
+          <label><small>Al</small><input type="date" name="al" value="${d0}" min="${d0}"></label>
+        </div>
+        <div class="cfi-checks">
+          <label class="cfi-chk"><input type="checkbox" name="we"><span>Includi sabato e domenica</span></label>
+          <label class="cfi-chk"><input type="checkbox" name="noFest" checked><span>Escludi festivi infrasettimanali</span></label>
+        </div>
+        <button class="cta wide" type="submit"><span>Salva giornate CFI</span><b>${icon("check")}</b></button>
+      </form>`);
+  }
+
+  function cfiPerAddSheet() {
+    const pl = cfiObj().plan, d0 = pl.al ? addDays(pl.al, 1) : today(), d1 = addDays(d0, 4);
+    sheet(`
+      <form id="cfiPerAddForm" class="add">
+        <h3>Nuovo sottoperiodo</h3>
+        <input name="label" placeholder="Etichetta (es. S5)" value="S${(pl.periods || []).length + 1}">
+        <div class="dates">
+          <label><small>Dal</small><input type="date" name="dal" value="${d0}"></label>
+          <label><small>Al</small><input type="date" name="al" value="${d1}" min="${d0}"></label>
+        </div>
+        <label><small>Posizioni da occupare</small><input type="number" name="posti" min="1" max="50" value="${pl.posti || 8}"></label>
+        <label class="cfi-chk"><input type="checkbox" name="we" ${pl.we ? "checked" : ""}><span>Includi sabato e domenica</span></label>
+        <button class="cta wide" type="submit"><span>Aggiungi sottoperiodo</span><b>${icon("plus")}</b></button>
+      </form>`);
+  }
+
+  function cfiPerDaysSheet(perId) {
+    const pl = cfiObj().plan, per = (pl.periods || []).find((x) => x.id === perId);
+    if (!per) return closeSheet();
+    const ex = new Set(per.exDays || []), days = [];
+    for (let s = per.dal; s <= per.al; s = addDays(s, 1)) days.push(s);
+    sheet(`
+      <h3>${esc(per.label)} · Giorni attivi</h3>
+      <p class="cfi-sub" style="margin:0 0 12px">Tocca un giorno per escluderlo o includerlo nel sottoperiodo.</p>
+      <div class="list">${days.map((d) => {
+        const we = CFI.isWe(d), fest = CFI.isFest(d);
+        const autoOff = (!per.we && we) || (pl.noFest !== false && fest);
+        const isOff = autoOff || ex.has(d);
+        const sub = autoOff ? (we ? "Weekend (attiva Lun–Dom per includerlo)" : "Festivo infrasettimanale") : isOff ? "Escluso manualmente" : "Giorno CFI attivo";
+        return `<button class="row tap" style="--c:${isOff ? "var(--warn)" : "var(--ok)"}" data-act="cfiPerDayToggle" data-p="${per.id}" data-d="${d}" ${autoOff || !isAdmin(S.me) ? "disabled" : ""}>
+          <span class="tag">${icon(isOff ? "x-circle" : "check-circle")}</span>
+          <span class="row-t"><b>${fmt(d, { weekday: "long", day: "numeric", month: "short" })}</b><small>${sub}</small></span>
+        </button>`;
+      }).join("")}</div>`);
+    S.reopen = () => cfiPerDaysSheet(perId);
+  }
+
+  function cfiPoolSheet() {
+    const pl = cfiObj().plan, pool = new Set(pl.pool || []), all = people(), adm = isAdmin(S.me);
+    sheet(`
+      <h3>Persone nella distribuzione</h3>
+      <div class="chips" style="margin:8px 0 12px">
+        <button type="button" class="chip" data-act="cfiPoolQuick" data-m="all">Tutti</button>
+        <button type="button" class="chip" data-act="cfiPoolQuick" data-m="officina">Officina</button>
+        <button type="button" class="chip" data-act="cfiPoolQuick" data-m="tecnica">Sez. Tecnica</button>
+        <button type="button" class="chip" data-act="cfiPoolQuick" data-m="none">Nessuno</button>
+      </div>
+      <div class="search" style="margin-bottom:10px">${icon("magnifying-glass")}<input type="search" placeholder="Cerca" data-input="q" autocomplete="off"></div>
+      <div class="chi-list" id="cfiPoolList" style="max-height:54dvh">${all.map((p) => {
+        const absDays = Store.tables.absences.filter((a) => a.personId === p.id && a.cmd !== "no" && a.cte !== "no" && a.tipo !== "orario" && a.al >= pl.dal && a.dal <= pl.al);
+        const absTxt = absDays.length ? ` · ${absDays.length} imp. nel periodo` : "";
+        return `<label class="chi-r" data-name="${esc(norm(fullName(p) + " " + p.nome + " " + p.cognome))}" data-grp="${grp(p) || ""}">
+          <input type="checkbox" name="poolP" value="${p.id}" ${pool.has(p.id) ? "checked" : ""} ${adm ? "" : "disabled"}>
+          <span class="av">${initials(p)}</span>
+          <span><b>${esc(fullName(p))}</b><br><small style="color:var(--mute)">${esc(ruolo(p))}${absTxt}</small></span>
+          ${icon("check")}
+        </label>`;
+      }).join("")}</div>
+      ${adm ? `<button class="cta wide" style="margin-top:14px" data-act="cfiPoolSave"><span>Conferma partecipanti</span><b>${icon("check")}</b></button>` : ""}`);
+  }
+
+  function cfiLocksSheet() {
+    const pl = cfiObj().plan, periods = pl.periods || [], poolIds = new Set(pl.pool || []), adm = isAdmin(S.me);
+    const list = people().filter((p) => poolIds.has(p.id));
+    sheet(`
+      <h3>Vincoli su persone e date</h3>
+      <p class="cfi-sub" style="margin:0 0 10px">Tocca S1..Sn per ciclare: <b>Libero</b> → <b style="color:var(--ok)">Fisso (PIN)</b> → <b style="color:var(--warn)">Escluso (NO)</b>.</p>
+      <div class="search" style="margin-bottom:10px">${icon("magnifying-glass")}<input type="search" placeholder="Cerca persona" data-input="q" autocomplete="off"></div>
+      <div class="list">${list.map((p) => {
+        const lk = (pl.locks && pl.locks[p.id]) || {}, lp = lk.p || {}, noD = lk.noDates || [];
+        return `<div class="cfi-lock-card" data-name="${esc(norm(fullName(p) + " " + p.nome + " " + p.cognome))}">
+          <div class="cfi-lock-top"><b>${esc(fullName(p))}</b><small>${esc(ruolo(p))}</small></div>
+          <div class="chips" style="margin-top:6px">${periods.map((per) => {
+            const st = lp[per.id] || "";
+            const cls = st === "pin" ? "on-pin" : st === "no" ? "on-no" : "";
+            const lbl = st === "pin" ? `${per.label}: Fisso` : st === "no" ? `${per.label}: NO` : per.label;
+            return `<button type="button" class="chip cfi-p-btn ${cls}" data-act="cfiLockPer" data-id="${p.id}" data-p="${per.id}" ${adm ? "" : "disabled"}>${esc(lbl)}</button>`;
+          }).join("")}</div>
+          <div class="cfi-lock-row">
+            <label><small>Min turni</small><input type="number" min="0" max="20" value="${lk.minW ?? ""}" placeholder="—" data-change="cfiLockMin" data-id="${p.id}" ${adm ? "" : "disabled"}></label>
+            <label><small>Max turni</small><input type="number" min="0" max="20" value="${lk.maxW ?? ""}" placeholder="—" data-change="cfiLockMax" data-id="${p.id}" ${adm ? "" : "disabled"}></label>
+            ${adm ? `<label><small>+ Data NO</small><input type="date" min="${pl.dal}" max="${pl.al}" data-change="cfiLockDate" data-id="${p.id}"></label>` : ""}
+          </div>
+          ${noD.length ? `<div class="chips" style="margin-top:6px">${noD.map((d) =>
+            `<button type="button" class="chip" style="--c:var(--warn)" data-act="cfiLockDateDel" data-id="${p.id}" data-d="${d}">NO ${fmt(d)} ×</button>`).join("")}</div>` : ""}
+        </div>`;
+      }).join("")}</div>`);
+    S.reopen = cfiLocksSheet;
+  }
+
+  function cfiRulesSheet() {
+    const pl = cfiObj().plan, rules = pl.rules || [], adm = isAdmin(S.me);
+    sheet(`
+      <h3>Regole di presenza per sottoperiodo</h3>
+      <p class="cfi-sub" style="margin:0 0 12px">Esempio: "In ogni settimana almeno 1 tra Ardia e Pompei", oppure "almeno 2 tra Arena, Di Noia, Magalotti, Zappalà".</p>
+      ${rules.length ? `<div class="list" style="margin-bottom:14px">${rules.map((r) => {
+        const names = (r.pids || []).map((id) => byId(id)?.cognome).filter(Boolean).join(", ");
+        return `<div class="row" style="--c:#fbbf24">
+          <span class="tag">${icon("scales")}</span>
+          <span class="row-t"><b>Almeno ${r.min} per sottoperiodo</b><small>${esc(names)}</small></span>
+          ${adm ? `<button class="icon-btn sm" data-act="cfiDelRule" data-id="${r.id}">${icon("x")}</button>` : ""}
+        </div>`;
+      }).join("")}</div>` : `<p class="empty" style="padding:14px 0">Nessuna regola di gruppo impostata</p>`}
+      ${adm ? `<form id="cfiRuleForm" class="add">
+        <div class="eyebrow">Nuova regola</div>
+        <label><small>Minimo presenti insieme in ogni sottoperiodo</small><input type="number" name="min" min="1" max="10" value="1"></label>
+        <div class="chi">
+          <button type="button" class="chi-btn" data-act="chi">${icon("users-three")}<span class="chi-l">Scegli persone del gruppo</span><b class="chi-n"></b>${icon("caret-down")}</button>
+          <div class="chi-pane">
+            <div class="search">${icon("magnifying-glass")}<input type="search" placeholder="Cerca" data-input="q" autocomplete="off"></div>
+            <label class="chi-r all" data-name=""><input type="checkbox" data-change="all"><span class="av">${icon("users-three")}</span><span>Tutti</span>${icon("check")}</label>
+            <div class="chi-list">${people().map((x) => `<label class="chi-r" data-name="${esc(norm(fullName(x) + " " + x.nome + " " + x.cognome))}">
+              <input type="checkbox" name="p" value="${x.id}"><span class="av">${initials(x)}</span><span>${esc(fullName(x))}</span>${icon("check")}</label>`).join("")}</div>
+          </div>
+        </div>
+        <button class="cta wide" type="submit"><span>Aggiungi regola</span><b>${icon("plus")}</b></button>
+      </form>` : ""}`);
+    S.reopen = cfiRulesSheet;
+  }
+
+  function cfiPerAddPSheet(perId) {
+    const c = cfiObj(), pl = c.plan, per = (pl.periods || []).find((x) => x.id === perId);
+    if (!per) return closeSheet();
+    const act = CFI.giorniAttivi(per, pl.noFest !== false), cur = (pl.assign && pl.assign[perId]) || {};
+    const occ = {}; act.forEach((d) => (occ[d] = 0));
+    Object.values(cur).forEach((ds) => (ds || []).forEach((d) => { if (occ[d] != null) occ[d]++; }));
+    const rk = cfiRankMap(true);
+    const cands = people().filter((p) => !cur[p.id]).map((p) => {
+      const bs = CFI.blocchiPersona(p.id, per, act, Store.tables.absences, pl.locks, pl.minConsec || 3, pl.noFest !== false);
+      const fitBs = bs.filter((b) => b.every((d) => occ[d] < per.posti)).sort((a, b) => b.length - a.length);
+      return { p, b: fitBs[0] || bs[0] || null, fits: !!fitBs.length, r: rk.get(p.id) || { tot: 0, we: 0, rank: 99 } };
+    }).filter((x) => x.b).sort((a, b) => (b.fits - a.fits) || (a.r.tot - b.r.tot) || (a.r.we - b.r.we));
+
+    sheet(`
+      <h3>Aggiungi in ${esc(per.label)} (${fmt(per.dal)}–${fmt(per.al)})</h3>
+      <p class="cfi-sub" style="margin:0 0 10px">Ordinati da chi ha meno giornate CFI. Richiesti almeno ${pl.minConsec || 3} gg consecutivi.</p>
+      <div class="list">${cands.map((x) => `<button class="row tap" style="--c:${x.fits ? "var(--ok)" : "var(--warn)"}" data-act="cfiDoAddP" data-p="${per.id}" data-id="${x.p.id}" data-days="${x.b.join(",")}">
+        <span class="cfi-rk">#${x.r.rank}</span>
+        <span class="row-t"><b>${esc(fullName(x.p))}</b>
+          <small>${x.b.length} gg (${fmt(x.b[0])}–${fmt(x.b[x.b.length - 1])}) · Attuali: ${x.r.tot}g (${x.r.we} we)${x.fits ? "" : " · Sfora posti!"}</small></span>
+        ${icon("plus-circle")}
+      </button>`).join("") || `<p class="empty">Nessun candidato disponibile per almeno ${pl.minConsec || 3} giorni di fila</p>`}</div>`);
+  }
+
+  function cfiSubSheet(perId, outPid, selDays) {
+    const c = cfiObj(), pl = c.plan, per = (pl.periods || []).find((x) => x.id === perId), outP = byId(outPid);
+    if (!per || !outP) return closeSheet();
+    const outDays = ((pl.assign && pl.assign[perId] && pl.assign[perId][outPid]) || []).slice().sort();
+    const target = (selDays && selDays.length ? selDays : outDays).slice().sort();
+    const subs = CFI.trovaSostituti(pl, c, Store.tables.absences, people(), perId, outPid, target);
+    const swaps = target.length === outDays.length ? CFI.trovaScambi(pl, Store.tables.absences, people(), perId, outPid) : [];
+    const kept = outDays.filter((d) => !target.includes(d));
+    const minC = +pl.minConsec > 0 ? +pl.minConsec : 3;
+    const keptWarn = kept.length > 0 && (kept.length < minC || !CFI.isContiguousIn(kept, CFI.giorniAttivi(per, pl.noFest !== false), pl.noFest !== false));
+
+    sheet(`
+      <h3>Sostituisci ${esc(fullName(outP))} (${esc(per.label)})</h3>
+      <div class="eyebrow" style="margin:6px 0">Giorni da cedere (min ${minC} gg consecutivi)</div>
+      <div class="chips" style="margin-bottom:10px">${outDays.map((d) => {
+        const on = target.includes(d);
+        return `<button type="button" class="chip ${on ? "on-pin" : ""}" data-act="cfiSubDay" data-p="${perId}" data-id="${outPid}" data-d="${d}">${fmt(d, { weekday: "short", day: "numeric" })}</button>`;
+      }).join("")}</div>
+      ${keptWarn ? `<div class="cfi-warn" style="margin-bottom:10px"><div>${icon("warning")} Attenzione: a ${esc(outP.cognome)} resterebbero ${kept.length} gg (meno di ${minC} gg consecutivi).</div></div>` : ""}
+
+      <div class="eyebrow" style="margin:12px 0 8px">Sostituti liberi senza sforare i posti (${subs.length})</div>
+      <div class="list">${subs.map(({ p, r }) => `<button class="row tap" style="--c:var(--ok)" data-act="cfiDoSub" data-p="${perId}" data-out="${outPid}" data-in="${p.id}" data-days="${target.join(",")}">
+        <span class="cfi-rk rk-${Math.min(r.rank, 4)}">#${r.rank}</span>
+        <span class="row-t"><b>${esc(fullName(p))}</b><small>${esc(ruolo(p))} · Attuali: ${r.tot} gg (${r.we} we · ${r.pts} pt)</small></span>
+        ${icon("arrows-left-right")}
+      </button>`).join("") || `<p class="empty" style="padding:14px 0">Nessun sostituto libero per almeno ${minC} gg consecutivi</p>`}</div>
+
+      ${swaps.length ? `<div class="eyebrow" style="margin:16px 0 8px">Scambio turno alla pari con altra settimana (${swaps.length})</div>
+        <div class="list">${swaps.map((sw) => `<button class="row tap" style="--c:#38bdf8" data-act="cfiDoSwap" data-pa="${perId}" data-ua="${outPid}" data-pb="${sw.periodId}" data-ub="${sw.p.id}">
+          <span class="tag">${icon("arrows-left-right")}</span>
+          <span class="row-t"><b>${esc(fullName(sw.p))} (${esc(sw.label)})</b><small>Scambia ${esc(per.label)} ↔ ${esc(sw.label)} (${sw.days.length} gg)</small></span>
+        </button>`).join("")}</div>` : ""}`);
+    S.reopen = () => cfiSubSheet(perId, outPid, target);
   }
 
   /* ---------- actions ---------- */
@@ -760,12 +1226,254 @@
       });
     },
     push: (t) => run(t, async () => { await ensureSub(true); render(); toast("Notifiche attive"); }),
+    cfiTab(t) { S.cfiTab = t.dataset.t; render(); },
+    cfiMode: (t) => run(t, async () => {
+      await mutCfi((c) => { c.rankMode = c.rankMode === "pts" ? "days" : "pts"; }, "criterio classifica cfi");
+      render();
+    }),
+    cfiPerson: (t) => cfiPersonSheet(t.dataset.id),
+    cfiAdd: () => cfiAddSheet(),
+    cfiAdj: (t) => run(t, async () => {
+      const id = t.dataset.id, k = t.dataset.k, d = +t.dataset.d;
+      await mutCfi((c) => {
+        const a = (c.adj[id] = c.adj[id] || { fer: 0, we: 0 });
+        a[k] = Math.max(0, (a[k] || 0) + d);
+      }, `pregresso cfi ${byId(id)?.cognome || id}`);
+      afterChange();
+    }),
+    cfiDelRange: (t) => run(t, async () => {
+      const id = t.dataset.id, dal = t.dataset.dal, al = t.dataset.al;
+      await mutCfi((c) => {
+        c.days[id] = (c.days[id] || []).filter((d) => d < dal || d > al);
+      }, `rimuovi cfi ${byId(id)?.cognome || id}`);
+      afterChange();
+      toast("Giornate CFI rimosse");
+    }),
+    cfiAddPer: () => cfiPerAddSheet(),
+    cfiDelPer: (t) => run(t, async () => {
+      await mutCfi((c) => {
+        c.plan.periods = (c.plan.periods || []).filter((p) => p.id !== t.dataset.p);
+        if (c.plan.assign) delete c.plan.assign[t.dataset.p];
+      }, "rimuovi sottoperiodo cfi");
+      render();
+    }),
+    cfiPerPosti: (t) => run(t, async () => {
+      const d = +t.dataset.d;
+      await mutCfi((c) => {
+        const p = (c.plan.periods || []).find((x) => x.id === t.dataset.p);
+        if (p) p.posti = Math.max(1, (+p.posti || 1) + d);
+      }, "posti sottoperiodo cfi");
+      render();
+    }),
+    cfiPerWe: (t) => run(t, async () => {
+      await mutCfi((c) => {
+        const p = (c.plan.periods || []).find((x) => x.id === t.dataset.p);
+        if (p) p.we = !p.we;
+      }, "weekend sottoperiodo cfi");
+      render();
+    }),
+    cfiPerDays: (t) => cfiPerDaysSheet(t.dataset.p),
+    cfiPerDayToggle: (t) => run(t, async () => {
+      const d = t.dataset.d;
+      await mutCfi((c) => {
+        const p = (c.plan.periods || []).find((x) => x.id === t.dataset.p);
+        if (!p) return;
+        p.exDays = p.exDays || [];
+        const i = p.exDays.indexOf(d);
+        if (i >= 0) p.exDays.splice(i, 1); else p.exDays.push(d);
+      }, "giorni sottoperiodo cfi");
+      afterChange();
+    }),
+    cfiPool: () => cfiPoolSheet(),
+    cfiPoolQuick(t) {
+      const m = t.dataset.m;
+      dlg.querySelectorAll("[name=poolP]").forEach((cb) => {
+        const g = cb.closest("[data-grp]")?.dataset.grp || "";
+        cb.checked = m === "all" ? true : m === "none" ? false : g === m;
+      });
+    },
+    cfiPoolSave: (t) => run(t, async () => {
+      const ids = [...dlg.querySelectorAll("[name=poolP]:checked")].map((c) => c.value);
+      if (!ids.length) throw new Error("Seleziona almeno una persona");
+      await mutCfi((c) => { c.plan.pool = ids; }, `pool cfi (${ids.length})`);
+      closeSheet();
+      render();
+      toast(`Partecipanti: ${ids.length}`);
+    }),
+    cfiLocks: () => cfiLocksSheet(),
+    cfiLockPer: (t) => run(t, async () => {
+      const id = t.dataset.id, perId = t.dataset.p;
+      await mutCfi((c) => {
+        const lk = (c.plan.locks[id] = c.plan.locks[id] || {});
+        lk.p = lk.p || {};
+        const cur = lk.p[perId] || "";
+        const next = cur === "" ? "pin" : cur === "pin" ? "no" : "";
+        if (next) lk.p[perId] = next; else delete lk.p[perId];
+      }, "vincolo cfi");
+      afterChange();
+    }),
+    cfiLockDateDel: (t) => run(t, async () => {
+      const id = t.dataset.id, d = t.dataset.d;
+      await mutCfi((c) => {
+        const lk = c.plan.locks[id];
+        if (lk && lk.noDates) lk.noDates = lk.noDates.filter((x) => x !== d);
+      }, "rimuovi data esclusa cfi");
+      afterChange();
+    }),
+    cfiRules: () => cfiRulesSheet(),
+    cfiDelRule: (t) => run(t, async () => {
+      await mutCfi((c) => { c.plan.rules = (c.plan.rules || []).filter((r) => r.id !== t.dataset.id); }, "rimuovi regola cfi");
+      afterChange();
+    }),
+    cfiGen: (t) => run(t, async () => {
+      let warns = [];
+      await mutCfi((c) => {
+        const res = CFI.generaBozza(c.plan, c, Store.tables.absences, people());
+        c.plan.periods = res.periods;
+        c.plan.assign = res.assign;
+        warns = res.warnings || [];
+      }, "genera bozza cfi");
+      S.cfiWarn = warns;
+      render();
+      toast(warns.length ? `Bozza creata (${warns.length} avvisi)` : "Bozza equa generata");
+    }),
+    cfiPerAddP: (t) => cfiPerAddPSheet(t.dataset.p),
+    cfiDoAddP: (t) => run(t, async () => {
+      const perId = t.dataset.p, pid = t.dataset.id, ds = t.dataset.days.split(",").filter(Boolean);
+      await mutCfi((c) => {
+        c.plan.assign[perId] = c.plan.assign[perId] || {};
+        c.plan.assign[perId][pid] = ds;
+      }, `aggiungi ${byId(pid)?.cognome || pid} in ${perId}`);
+      closeSheet();
+      render();
+      toast("Aggiunto al sottoperiodo");
+    }),
+    cfiRemAss: (t) => run(t, async () => {
+      const perId = t.dataset.p, pid = t.dataset.id;
+      await mutCfi((c) => { if (c.plan.assign?.[perId]) delete c.plan.assign[perId][pid]; }, "rimuovi da turno cfi");
+      render();
+    }),
+    cfiSub: (t) => cfiSubSheet(t.dataset.p, t.dataset.id),
+    cfiSubDay(t) {
+      const perId = t.dataset.p, outPid = t.dataset.id, d = t.dataset.d;
+      const curBtns = [...dlg.querySelectorAll("[data-act=cfiSubDay]")];
+      const curSel = curBtns.filter((b) => b.classList.contains("on-pin")).map((b) => b.dataset.d);
+      const next = curSel.includes(d) ? curSel.filter((x) => x !== d) : [...curSel, d].sort();
+      if (!next.length) return toast("Seleziona almeno un giorno da cedere", true);
+      cfiSubSheet(perId, outPid, next);
+    },
+    cfiDoSub: (t) => run(t, async () => {
+      const perId = t.dataset.p, outPid = t.dataset.out, inPid = t.dataset.in, target = t.dataset.days.split(",").filter(Boolean);
+      await mutCfi((c) => {
+        const m = (c.plan.assign[perId] = c.plan.assign[perId] || {});
+        const rem = (m[outPid] || []).filter((d) => !target.includes(d));
+        if (rem.length) m[outPid] = rem; else delete m[outPid];
+        m[inPid] = [...new Set([...(m[inPid] || []), ...target])].sort();
+      }, `sostituzione cfi ${byId(outPid)?.cognome} → ${byId(inPid)?.cognome}`);
+      closeSheet();
+      render();
+      toast("Sostituzione applicata");
+    }),
+    cfiDoSwap: (t) => run(t, async () => {
+      const pa = t.dataset.pa, ua = t.dataset.ua, pb = t.dataset.pb, ub = t.dataset.ub;
+      await mutCfi((c) => {
+        const ma = c.plan.assign[pa] || {}, mb = c.plan.assign[pb] || {};
+        const da = ma[ua], db = mb[ub];
+        if (!da || !db) throw new Error("Turno non più presente");
+        delete ma[ua]; delete mb[ub];
+        ma[ub] = da; mb[ua] = db;
+      }, `scambio cfi ${byId(ua)?.cognome} ↔ ${byId(ub)?.cognome}`);
+      closeSheet();
+      render();
+      toast("Scambio turno completato");
+    }),
+    cfiClearPlan: (t) => run(t, async () => {
+      await mutCfi((c) => { c.plan.assign = {}; }, "svuota bozza cfi");
+      S.cfiWarn = [];
+      render();
+      toast("Bozza svuotata");
+    }),
+    cfiApply: (t) => run(t, async () => {
+      await mutCfi((c) => {
+        const pl = c.plan, periods = pl.periods || [];
+        const pDal = periods.length ? periods[0].dal : pl.dal, pAl = periods.length ? periods[periods.length - 1].al : pl.al;
+        const map = {};
+        Object.values(pl.assign || {}).forEach((m) => {
+          Object.entries(m || {}).forEach(([uid, ds]) => {
+            (ds || []).forEach((d) => { (map[uid] = map[uid] || new Set()).add(d); });
+          });
+        });
+        people().forEach((p) => {
+          const base = (c.days[p.id] || []).filter((d) => !(pDal && pAl && d >= pDal && d <= pAl));
+          const add = [...(map[p.id] || [])];
+          const merged = [...new Set([...base, ...add])].sort();
+          if (merged.length) c.days[p.id] = merged; else delete c.days[p.id];
+        });
+      }, "conferma turni cfi nei contatori");
+      render();
+      toast("Contatori CFI aggiornati con i turni");
+    }),
     logout() {
       // il dispositivo smette di ricevere; l'endpoint rimasto in personnel risponde 410 e l'invio lo salta
       navigator.serviceWorker?.ready.then((r) => r.pushManager?.getSubscription()).then((s) => s?.unsubscribe()).catch(() => {});
       localStorage.removeItem(KEY); S.me = null; closeSheet(); render(true);
     }
   };
+
+  async function doCfiAdd(f) {
+    const ids = [...f.querySelectorAll("[name=p]")].filter((c) => c.type === "hidden" || c.checked).map((c) => c.value);
+    const dal = f.elements.dal.value, al = f.elements.al.value < dal ? dal : f.elements.al.value;
+    const we = !!f.elements.we?.checked, noFest = !!f.elements.noFest?.checked;
+    if (!ids.length) { f.querySelector(".chi")?.classList.add("open"); throw new Error("Scegli chi"); }
+    if (!dal) throw new Error("Scegli le date");
+    const days = CFI.giorniAttivi({ dal, al, we }, noFest);
+    if (!days.length) throw new Error("Nessun giorno attivo nell'intervallo scelto");
+    await mutCfi((c) => {
+      ids.forEach((id) => { c.days[id] = [...new Set([...(c.days[id] || []), ...days])].sort(); });
+    }, `cfi +${days.length}g ×${ids.length}`);
+    afterChange();
+    if (!S.reopen) closeSheet();
+    toast(`Aggiunte ${days.length} giornate CFI`);
+  }
+
+  async function doCfiPlanCfg(f) {
+    const dal = f.elements.dal.value, al = f.elements.al.value;
+    const posti = Math.max(1, +f.elements.posti.value || 8), minConsec = Math.max(1, +f.elements.minConsec.value || 3);
+    const we = !!f.elements.we.checked, noFest = !!f.elements.noFest.checked;
+    if (!dal || !al || al < dal) throw new Error("Intervallo date non valido");
+    await mutCfi((c) => {
+      Object.assign(c.plan, { dal, al, posti, minConsec, we, noFest });
+      c.plan.periods = CFI.creaSottoperiodi(dal, al, posti, we, noFest);
+      c.plan.assign = {};
+    }, `periodo piano cfi ${dal}→${al}`);
+    S.cfiWarn = [];
+    render();
+    toast("Sottoperiodi settimanali aggiornati");
+  }
+
+  async function doCfiPerAdd(f) {
+    const label = f.elements.label.value.trim() || "S+", dal = f.elements.dal.value, al = f.elements.al.value;
+    const posti = Math.max(1, +f.elements.posti.value || 8), we = !!f.elements.we.checked;
+    if (!dal || !al || al < dal) throw new Error("Date non valide");
+    await mutCfi((c) => {
+      c.plan.periods.push({ id: "s" + uid().slice(-4), label, dal, al, posti, we, exDays: [] });
+      c.plan.periods.sort((a, b) => a.dal.localeCompare(b.dal));
+    }, `nuovo sottoperiodo ${label}`);
+    closeSheet();
+    render();
+    toast(`Sottoperiodo ${label} aggiunto`);
+  }
+
+  async function doCfiRuleAdd(f) {
+    const pids = [...f.querySelectorAll("[name=p]:checked")].map((c) => c.value);
+    const min = Math.max(1, +f.elements.min.value || 1);
+    if (pids.length < min) { f.querySelector(".chi")?.classList.add("open"); throw new Error(`Scegli almeno ${min} persone`); }
+    await mutCfi((c) => {
+      c.plan.rules.push({ id: "r" + uid().slice(-4), min, pids });
+    }, "nuova regola gruppo cfi");
+    afterChange();
+    toast("Regola aggiunta");
+  }
 
   document.addEventListener("click", (e) => {
     const t = e.target.closest("[data-act]");
@@ -774,7 +1482,10 @@
 
   document.addEventListener("submit", (e) => {
     e.preventDefault();
-    const f = e.target, fn = { authForm: doAuth, addForm: doAdd, pwForm: doPw }[f.id];
+    const f = e.target, fn = {
+      authForm: doAuth, addForm: doAdd, pwForm: doPw,
+      cfiAddForm: doCfiAdd, cfiPlanForm: doCfiPlanCfg, cfiPerAddForm: doCfiPerAdd, cfiRuleForm: doCfiRuleAdd
+    }[f.id];
     if (fn) run(f.querySelector("[type=submit]"), () => fn(f));
   });
 
@@ -792,6 +1503,24 @@
     if (["lg", "lt", "ls"].includes(t.dataset.change)) { S[t.dataset.change] = t.value; render(); }
     if (t.closest(".chi")) chiSync(t.closest(".chi"));
     if (t.form?.id === "addForm" && ["dal", "sub", "tipo"].includes(t.name)) dateSync(t.form);
+    if (t.form?.id === "cfiAddForm" && t.name === "dal") {
+      const al = t.form.elements.al; al.min = t.value; if (al.value < t.value) al.value = t.value;
+    }
+    if (["cfiLockMin", "cfiLockMax"].includes(t.dataset.change)) run(null, async () => {
+      const id = t.dataset.id, k = t.dataset.change === "cfiLockMin" ? "minW" : "maxW";
+      await mutCfi((c) => {
+        const lk = (c.plan.locks[id] = c.plan.locks[id] || {});
+        if (t.value === "") delete lk[k]; else lk[k] = Math.max(0, +t.value);
+      }, "vincolo min/max cfi");
+    });
+    if (t.dataset.change === "cfiLockDate" && t.value) run(null, async () => {
+      const id = t.dataset.id, d = t.value;
+      await mutCfi((c) => {
+        const lk = (c.plan.locks[id] = c.plan.locks[id] || {});
+        lk.noDates = [...new Set([...(lk.noDates || []), d])].sort();
+      }, "data esclusa cfi");
+      afterChange();
+    });
   });
 
   // "Al" non prima di "Dal"; riposo medico e convalescenza: "Dal" al massimo domani

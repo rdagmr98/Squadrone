@@ -7,8 +7,8 @@
     "https://api.github.com/repos/" + (C.owner || "rdagmr98") + "/" +
     (C.repo || "squadrone-data") + "/contents/db/";
   var BRANCH = C.branch || "main";
-  var TABLES = ["personnel", "absences", "modello"];
-  var tables = { personnel: [], absences: [], modello: {} }; // modello = testi fissi del nullaosta (oggetto, non lista)
+  var TABLES = ["personnel", "absences", "modello", "cfi"];
+  var tables = { personnel: [], absences: [], modello: {}, cfi: {} }; // modello e cfi = oggetti, non liste
 
   function gh(name, opts) {
     opts = opts || {};

@@ -447,6 +447,66 @@ option { background: #0b0d12; color: var(--ink); }
 .pw-f { margin-bottom: 18px; }
 .pw-f .grp-l { margin-bottom: 0; }
 
+/* CFI: classifica, contatori, sottoperiodi, vincoli e turni */
+.cfi-rk {
+  display: grid; place-items: center; flex: none; min-width: 40px; height: 40px; padding: 0 8px; border-radius: 13px;
+  font: 600 13px "Geist Mono", monospace; color: var(--mute); background: var(--faint); border: 1px solid var(--line);
+}
+.cfi-rk.rk-1 { color: #fbbf24; background: rgba(251, 191, 36, .14); border-color: rgba(251, 191, 36, .35); }
+.cfi-rk.rk-2 { color: #e2e8f0; background: rgba(226, 232, 240, .12); border-color: rgba(226, 232, 240, .3); }
+.cfi-rk.rk-3 { color: #fb923c; background: rgba(251, 146, 60, .13); border-color: rgba(251, 146, 60, .32); }
+.cfi-num { display: flex; align-items: baseline; gap: 3px; font-family: "Geist Mono", monospace; white-space: nowrap; }
+.cfi-num b { font-size: 20px; font-weight: 600; color: #38bdf8; }
+.cfi-num small { font-size: 11px; color: var(--mute); }
+.cfi-sub { font-size: 12px; color: var(--mute); line-height: 1.35; margin-top: 8px; }
+.cfi-mode-t { font-size: 22px; font-weight: 600; letter-spacing: -.03em; color: #fbbf24; margin-top: 14px; }
+.cfi-checks { display: grid; gap: 8px; margin: 2px 0; }
+.cfi-chk { display: flex; align-items: center; gap: 10px; font-size: 14px; color: var(--ink); cursor: pointer; }
+.cfi-chk input { width: 20px; height: 20px; margin: 0; accent-color: #38bdf8; flex: none; }
+.cfi-per-r {
+  display: grid; gap: 10px; padding: 14px; border-radius: 20px;
+  background: rgba(255, 255, 255, .03); border: 1px solid rgba(255, 255, 255, .06);
+}
+.cfi-per-h { display: flex; align-items: center; gap: 10px; }
+.cfi-per-h b { font: 600 14px "Geist Mono", monospace; color: #38bdf8; padding: 2px 8px; border-radius: 8px; background: rgba(56, 189, 248, .12); }
+.cfi-per-h span { flex: 1; font-size: 14px; font-weight: 500; }
+.cfi-per-h small { color: var(--mute); font-weight: 400; }
+.cfi-per-ctl { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.cfi-step {
+  display: inline-flex; align-items: center; gap: 8px; height: 34px; padding: 0 6px 0 12px;
+  border-radius: 99px; background: var(--faint); border: 1px solid var(--line); font-size: 13px;
+}
+.cfi-step small { color: var(--mute); font-size: 11px; text-transform: uppercase; letter-spacing: .08em; }
+.cfi-step b { font: 600 14px "Geist Mono", monospace; min-width: 20px; text-align: center; }
+.cfi-step button {
+  width: 24px; height: 24px; border-radius: 50%; background: rgba(255, 255, 255, .08);
+  color: var(--ink); font: 600 15px "Geist Mono", monospace; display: grid; place-items: center;
+}
+.chip.on { background: color-mix(in srgb, var(--c, #38bdf8) 24%, transparent); border-color: color-mix(in srgb, var(--c, #38bdf8) 65%, transparent); color: var(--ink); }
+.chip.on-pin { --c: var(--ok); background: rgba(52, 211, 153, .18); border-color: rgba(52, 211, 153, .55); color: var(--ok); }
+.chip.on-no { --c: var(--warn); background: rgba(248, 113, 113, .18); border-color: rgba(248, 113, 113, .55); color: var(--warn); }
+.cfi-vinc-bar { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.cfi-vinc-bar .ghost { height: 46px; padding: 0 8px; font-size: 13px; gap: 6px; }
+.cfi-warn {
+  display: grid; gap: 6px; margin-top: 12px; padding: 12px 14px; border-radius: 16px;
+  background: rgba(251, 191, 36, .1); border: 1px solid rgba(251, 191, 36, .3); color: #fde68a; font-size: 13px;
+}
+.cfi-turn-box { padding: 16px; }
+.cfi-turn-h { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding-bottom: 10px; border-bottom: 1px solid var(--line); }
+.cfi-ass-list { display: grid; gap: 6px; margin-top: 10px; }
+.cfi-ass-r {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 8px 10px; border-radius: 14px; background: rgba(255, 255, 255, .025); border: 1px solid rgba(255, 255, 255, .05);
+}
+.cfi-ass-act { display: flex; align-items: center; gap: 6px; flex: none; }
+.cfi-lock-card { padding: 12px; border-radius: 18px; background: rgba(255, 255, 255, .03); border: 1px solid rgba(255, 255, 255, .06); }
+.cfi-lock-top { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.cfi-lock-top small { color: var(--mute); font-size: 12px; }
+.cfi-lock-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 10px; }
+.cfi-lock-row label { display: grid; gap: 4px; }
+.cfi-lock-row small { font-size: 10px; text-transform: uppercase; letter-spacing: .1em; color: var(--mute); }
+.cfi-lock-row input { min-height: 40px; padding: 6px 10px; font-size: 14px; border-radius: 12px; }
+
 /* nullaosta: anteprima modificabile a schermo, 4 per A4 in stampa (taglio in quarti, copia unica) */
 #na { position: fixed; inset: 0; z-index: 50; overflow: auto; padding: 0 16px 40px; background: var(--bg); }
 body:has(#na) { overflow: hidden; }
