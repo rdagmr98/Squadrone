@@ -144,7 +144,7 @@ input[type=date]::-webkit-date-and-time-value, input[type=time]::-webkit-date-an
 .seg button, .seg label { position: relative; display: grid; place-items: center; cursor: pointer; height: 42px; border-radius: 99px; color: var(--mute); font-weight: 500; transition: background .4s var(--ease), color .4s var(--ease); }
 .seg input { position: absolute; opacity: 0; pointer-events: none; }
 .seg.grp { grid-template-columns: repeat(3, 1fr); margin-bottom: 16px; }
-.form[data-mode=login] .reg-only { display: none; }
+.form[data-mode=login] .reg-only, .form[data-mode=reg] .login-only { display: none; }
 .seg .on, .seg label:has(:checked) { background: rgba(255, 255, 255, .1); color: var(--ink); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .08); }
 .pw { position: relative; }
 .pw input { padding-right: 56px; }

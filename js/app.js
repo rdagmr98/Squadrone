@@ -189,6 +189,7 @@
           </div>
           <div class="reg-only">${gruppoSeg("")}</div>
           <button class="cta wide" type="submit"><span>Entra</span><b>${icon("arrow-right")}</b></button>
+          ${window.bioReady?.() ? `<button type="button" class="ghost wide login-only" data-act="bio">${icon("fingerprint")}<span>Accedi con impronta o volto</span></button>` : ""}
         </form>
       </div>
     </section>`;
@@ -1126,6 +1127,7 @@
   }
 
   const ACT = {
+    bio() { window.bioLogin(); },
     mode(t) {
       const f = t.form, reg = t.dataset.m === "reg";
       f.dataset.mode = t.dataset.m;

@@ -1,8 +1,8 @@
 // Accesso con impronta o volto al posto della password, solo su cellulare (WebAuthn, autenticatore del telefono).
 // Stesso file in corsi, AVES e Squadrone: data-session = chiave localStorage della sessione salvata.
 // Con la sessione salvata si entra come sempre, senza impronta. Attivando si tiene una copia della sessione:
-// se all'apertura c'è il login (sessione assente, es. dopo «Esci»), l'impronta la rimette e ricarica,
-// e l'app la ripristina come al solito. La proposta arriva dopo il login con password
+// al login (pulsante dell'app se window.bioReady(), o da solo all'apertura senza sessione) l'impronta la
+// rimette e ricarica, e l'app la ripristina come al solito. La proposta arriva dopo il login con password
 // (window.bioOffer(nome) dall'app) e, a chi era già loggato, all'apertura finché non dice «Non ora».
 // ponytail: blocco locale, nessun server verifica la firma: ferma chi prende in mano il telefono
 // già sbloccato, non chi ha accesso ai dati del browser. Verifica lato server se arriverà un backend.
@@ -33,7 +33,8 @@
     document.body.append(box);
   }
 
-  async function enter() {
+  window.bioReady = () => !!(mobile && get(KEY) && get(SNAP));
+  window.bioLogin = async () => {
     try {
       await navigator.credentials.get({ publicKey: {
         challenge: rnd(32), timeout: 60e3, userVerification: "required",
@@ -41,8 +42,8 @@
       } });
       localStorage.setItem(SESSION, get(SNAP));
       location.reload();
-    } catch { /* annullato, o senza tocco su iOS: restano i pulsanti */ }
-  }
+    } catch { /* annullato, o senza tocco su iOS: resta il login con il pulsante */ }
+  };
 
   window.bioOffer = async (name, auto) => {
     const s = get(SESSION);
@@ -73,11 +74,5 @@
   // ponytail: chi aveva attivato il vecchio sblocco all'apertura (20-12) ha la credenziale ma non la copia
   if (s && get(KEY) && !get(SNAP)) localStorage.setItem(SNAP, s);
   if (s) window.bioOffer("", true); // già loggato: si entra diretti, al massimo la proposta
-  else if (mobile && get(KEY) && get(SNAP)) {
-    show(`<svg width="56" height="56" viewBox="0 0 24 24" fill="none" stroke="#2f80ed" stroke-width="1.6"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>
-      <div style="font:600 20px system-ui,sans-serif">${document.title}</div>
-      <div style="color:#9aa7b4;margin-bottom:12px">Accedi con impronta o volto</div>
-      ${btn("go", "Accedi", true)}${btn("pw", "Usa la password")}`, { go: enter, pw: close });
-    enter(); // Android parte subito; iOS può pretendere il tocco su «Accedi»
-  }
+  else if (window.bioReady()) window.bioLogin(); // Android parte subito; iOS vuole il tocco sul pulsante del login
 })();
