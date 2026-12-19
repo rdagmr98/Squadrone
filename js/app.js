@@ -1040,6 +1040,7 @@
     S.view = home(p);
     render(true);
     ensureSub().catch(() => {});
+    window.bioOffer?.(`${p.nome} ${p.cognome}`); // solo dopo la password: il ripristino non passa da qui
   }
 
   async function doAuth(f) {
