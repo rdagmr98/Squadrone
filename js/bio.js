@@ -1,11 +1,13 @@
 // Sblocco con impronta o volto all'apertura, solo su cellulare (WebAuthn, autenticatore del telefono).
 // Stesso file in corsi, AVES e Squadrone: data-session = chiave localStorage della sessione salvata.
-// Dopo il login con password l'app chiama window.bioOffer(nome) per proporre l'attivazione.
+// Dopo il login con password l'app chiama window.bioOffer(nome) per proporre l'attivazione;
+// a chi era già loggato la propone bio.js all'apertura, finché non risponde «Non ora».
 // ponytail: blocco locale, nessun server verifica la firma: ferma chi prende in mano il telefono
 // già sbloccato, non chi ha accesso ai dati del browser. Verifica lato server se arriverà un backend.
 (() => {
   const SESSION = document.currentScript.dataset.session;
   const KEY = "bio:" + SESSION; // le app condividono l'origine rdagmr98.github.io: una chiave per app
+  const NO = "bio-no:" + SESSION; // «Non ora» detto alla proposta automatica
   const IDLE = 5 * 60e3; // dopo 5 minuti in background si richiede lo sblocco
   const mobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) ||
     (navigator.maxTouchPoints > 1 && /Mac/.test(navigator.userAgent));
@@ -52,19 +54,19 @@
     unlock(); // Android parte subito; iOS può pretendere il tocco su «Sblocca»
   }
 
-  window.bioOffer = async (name) => {
-    if (!mobile || localStorage.getItem(KEY) || !window.PublicKeyCredential ||
+  window.bioOffer = async (name, auto) => {
+    if (!mobile || localStorage.getItem(KEY) || (auto && localStorage.getItem(NO)) || !window.PublicKeyCredential ||
         !(await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable().catch(() => false))) return;
     show(`<div style="font:600 20px system-ui,sans-serif">Accesso con impronta o volto</div>
       <div style="color:#9aa7b4;margin-bottom:12px;max-width:320px">Alla prossima apertura entri con il riconoscimento del telefono, senza password.</div>
       ${btn("on", "Attiva", true)}${btn("no", "Non ora")}`, {
-      no: close,
+      no: () => { localStorage.setItem(NO, "1"); close(); },
       on: async () => {
         try {
           const c = await navigator.credentials.create({ publicKey: {
             challenge: rnd(32), timeout: 60e3,
             rp: { name: document.title },
-            user: { id: rnd(16), name: `${document.title} · ${name}`, displayName: name },
+            user: { id: rnd(16), name: [document.title, name].filter(Boolean).join(" · "), displayName: name || document.title },
             pubKeyCredParams: [{ type: "public-key", alg: -7 }, { type: "public-key", alg: -257 }],
             authenticatorSelection: { authenticatorAttachment: "platform", userVerification: "required", residentKey: "discouraged" },
           } });
@@ -76,6 +78,7 @@
   };
 
   if (armed()) lock();
+  else if (localStorage.getItem(SESSION)) window.bioOffer("", true); // già loggato prima di questa funzione
   let hiddenAt = 0;
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) hiddenAt = Date.now();

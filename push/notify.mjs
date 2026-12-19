@@ -46,7 +46,10 @@ export const payload = (l) => (l.length === 1 ? { title: l[0].t, body: l[0].b }
 async function main(dir) {
   const show = (rev, f) => { try { return JSON.parse(execFileSync("git", ["-C", dir, "show", `${rev}:${f}`], { maxBuffer: 1 << 28 })); } catch { return []; } };
   // ponytail: HEAD~1 = commit precedente; ogni scrittura del sito (Contents API) è un push con un solo commit
-  const people = show("HEAD", "db/personnel.json"), out = notifiche(show("HEAD~1", "db/absences.json"), show("HEAD", "db/absences.json"), people);
+  const people = show("HEAD", "db/personnel.json");
+  // Annuncio a mano (workflow_dispatch con testo, ANNUNCIO): va a tutti i dispositivi registrati.
+  const out = process.env.ANNUNCIO ? new Map(people.filter((p) => p.push?.length).map((p) => [p.id, [{ t: "Squadrone H7", b: process.env.ANNUNCIO }]]))
+    : notifiche(show("HEAD~1", "db/absences.json"), show("HEAD", "db/absences.json"), people);
   const { default: wp } = await import("web-push");
   wp.setVapidDetails("https://rdagmr98.github.io/Squadrone/", process.env.VAPID_PUBLIC, process.env.VAPID_PRIVATE);
   const jobs = [...out].flatMap(([id, l]) => (people.find((p) => p.id === id)?.push || []).map((s) =>
