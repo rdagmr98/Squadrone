@@ -134,6 +134,11 @@
     const bits = await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt: te.encode(salt), iterations: 100000 }, key, 256);
     return Array.from(new Uint8Array(bits), (b) => b.toString(16).padStart(2, "0")).join("");
   }
+  // users.json si legge col token del JS pubblicato: password corte o uguali al nome cadono offline.
+  function checkPw(pw, nome, cognome) {
+    if (pw.length < 6) throw new Error("La password deve avere almeno 6 caratteri");
+    if ([nome, cognome, "123456", "password", "qwerty"].some((x) => norm(x) === norm(pw))) throw new Error("Password troppo facile da indovinare");
+  }
 
   /* ---------- ui primitives ---------- */
 
@@ -1053,6 +1058,7 @@
     if (f.dataset.mode === "reg") {
       const gruppo = f.elements.gruppo.value;
       if (!gruppo) throw new Error("Scegli il gruppo");
+      checkPw(pw, nome, cognome);
       const salt = uid(), h = await hash(pw, salt);
       const p = await Store.mutate("personnel", (l) => {
         if (l.some(same)) throw new Error("Già registrato: usa Accedi");
@@ -1067,6 +1073,7 @@
     if (!p) throw new Error("Non registrato");
     if (!p.hash) {
       // ponytail: primo accesso o password azzerata dal comando → la password digitata diventa quella nuova
+      checkPw(pw, nome, cognome);
       const salt = uid(), h = await hash(pw, salt);
       await editPerson(p.id, (x) => { x.salt = salt; x.hash = h; }, `password ${cognome} ${nome}`);
       toast("Password impostata");
@@ -1080,6 +1087,7 @@
     const me = S.me, old = f.elements.old?.value, pw = f.elements.pw.value;
     if (!pw || (me.hash && !old)) throw new Error("Compila tutti i campi");
     if (me.hash && (await hash(old, me.salt)) !== me.hash) throw new Error("Password attuale errata");
+    checkPw(pw, me.nome, me.cognome);
     const salt = uid(), h = await hash(pw, salt);
     await editPerson(me.id, (x) => { x.salt = salt; x.hash = h; }, `password ${me.cognome} ${me.nome}`);
     closeSheet();
