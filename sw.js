@@ -1,16 +1,17 @@
-// ponytail: network-first sul solo guscio same-origin: aggiornamenti immediati, cache solo come fallback offline.
+// Guscio dell'app servito dalla copia locale: si apre subito e anche senza rete. V cambia a ogni deploy (pages.yml):
+// il browser vede il file diverso, scarica tutto in una cache nuova e app.js ricarica quando la pagina passa in secondo piano.
 // I dati (api.github.com) non passano di qui.
-const C = "sq-shell";
-self.addEventListener("install", () => self.skipWaiting());
-self.addEventListener("activate", e => e.waitUntil(self.clients.claim()));
+const V = "dev";
+const SHELL = ["./", "css/fonts.css", "css/app.css", "js/bio.js", "js/config.js", "js/store.js", "js/cfi.js", "js/app.js",
+  "fonts/geist.woff2", "fonts/geist-mono.woff2", "fonts/icons.woff2", "manifest.webmanifest", "icons/icon-192.png"];
+self.addEventListener("install", e => e.waitUntil(caches.open("sq-" + V)
+  .then(c => c.addAll(SHELL.map(u => new Request(u, { cache: "reload" })))).then(() => self.skipWaiting())));
+self.addEventListener("activate", e => e.waitUntil(caches.keys()
+  .then(l => Promise.all(l.filter(k => k !== "sq-" + V).map(k => caches.delete(k)))).then(() => self.clients.claim())));
 self.addEventListener("fetch", e => {
   const r = e.request;
-  if (r.method !== "GET" || new URL(r.url).origin !== location.origin) return;
-  e.respondWith(fetch(r).then(res => {
-    const copy = res.clone();
-    caches.open(C).then(c => c.put(r, copy));
-    return res;
-  }).catch(() => caches.match(r)));
+  if (V === "dev" || r.method !== "GET" || new URL(r.url).origin !== location.origin) return;
+  e.respondWith(caches.open("sq-" + V).then(c => c.match(r, { ignoreSearch: true })).then(m => m || fetch(r)));
 });
 
 // Web Push (inviato da push/notify.mjs nell'Action di squadrone-data): arriva anche ad app chiusa

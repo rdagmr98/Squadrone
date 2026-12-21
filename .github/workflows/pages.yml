@@ -23,6 +23,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Test
+        run: node test/store.test.js && node test/cfi.test.mjs && node test/notify.test.mjs && node test/icons.test.mjs
+
       # Come corsi/AVES: PAT iniettato al build — gli utenti non lo digitano.
       # Preferisce SQUADRONE_PAT; fallback READ_PAT (stesso nome di corsi).
       - name: Inject PAT into config.js
@@ -54,6 +57,13 @@ jobs:
           )
           print("config.js written with injected PAT")
           PY
+
+      # Versione unica per cache del browser e service worker: niente numeri da alzare a mano
+      - name: Versione
+        run: |
+          sed -i "s/?v=dev/?v=$GITHUB_RUN_ID/g" index.html
+          sed -i "s/const V = \"dev\"/const V = \"$GITHUB_RUN_ID\"/" sw.js
+          grep -q "?v=$GITHUB_RUN_ID" index.html && grep -q "V = \"$GITHUB_RUN_ID\"" sw.js
 
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3

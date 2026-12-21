@@ -1,0 +1,102 @@
+/* generato da tools/fonts.py: non modificare a mano */
+@font-face {
+  font-family: 'Geist';
+  font-style: normal;
+  font-weight: 300 700;
+  font-display: swap;
+  src: url(../fonts/geist.woff2) format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Geist Mono';
+  font-style: normal;
+  font-weight: 400 500;
+  font-display: swap;
+  src: url(../fonts/geist-mono.woff2) format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Herr Von Muellerhoff';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url(../fonts/herr-von-muellerhoff.woff2) format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'La Belle Aurore';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url(../fonts/la-belle-aurore.woff2) format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Mrs Saint Delafield';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url(../fonts/mrs-saint-delafield.woff2) format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face { font-family: "H7Icons"; src: url(../fonts/icons.woff2) format("woff2"); font-display: block; }
+.ph-light { font-family: "H7Icons" !important; font-style: normal; font-weight: normal; font-variant: normal; text-transform: none; letter-spacing: 0; -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; }
+.ph-arrow-right::before { content: "\e06c"; }
+.ph-arrows-clockwise::before { content: "\e094"; }
+.ph-arrows-left-right::before { content: "\e0a0"; }
+.ph-bed::before { content: "\e0cc"; }
+.ph-bell::before { content: "\e0ce"; }
+.ph-bell-ringing::before { content: "\e5e8"; }
+.ph-bell-slash::before { content: "\e0d4"; }
+.ph-boot::before { content: "\ecca"; }
+.ph-calendar-blank::before { content: "\e10a"; }
+.ph-calendar-check::before { content: "\e712"; }
+.ph-calendar-dots::before { content: "\e7b4"; }
+.ph-caret-down::before { content: "\e136"; }
+.ph-caret-left::before { content: "\e138"; }
+.ph-caret-right::before { content: "\e13a"; }
+.ph-check::before { content: "\e182"; }
+.ph-check-circle::before { content: "\e184"; }
+.ph-clipboard-text::before { content: "\e198"; }
+.ph-clock-countdown::before { content: "\ed2c"; }
+.ph-crown::before { content: "\e614"; }
+.ph-dot::before { content: "\ecde"; }
+.ph-empty::before { content: "\edbc"; }
+.ph-eye::before { content: "\e220"; }
+.ph-eye-slash::before { content: "\e224"; }
+.ph-fingerprint::before { content: "\e23e"; }
+.ph-ghost::before { content: "\e62a"; }
+.ph-key::before { content: "\e2d6"; }
+.ph-list::before { content: "\e2f0"; }
+.ph-lock-key::before { content: "\e2fe"; }
+.ph-magnifying-glass::before { content: "\e30c"; }
+.ph-map-pin-line::before { content: "\e318"; }
+.ph-note::before { content: "\e348"; }
+.ph-note-pencil::before { content: "\e34c"; }
+.ph-password::before { content: "\e752"; }
+.ph-person::before { content: "\e3a8"; }
+.ph-plus::before { content: "\e3d4"; }
+.ph-plus-circle::before { content: "\e3d6"; }
+.ph-printer::before { content: "\e3dc"; }
+.ph-radio::before { content: "\e77e"; }
+.ph-scales::before { content: "\e750"; }
+.ph-seal-check::before { content: "\e606"; }
+.ph-shield-star::before { content: "\ec34"; }
+.ph-sign-out::before { content: "\e42a"; }
+.ph-sliders::before { content: "\e432"; }
+.ph-sparkle::before { content: "\e6a2"; }
+.ph-squares-four::before { content: "\e464"; }
+.ph-star::before { content: "\e46a"; }
+.ph-suitcase-rolling::before { content: "\e9b0"; }
+.ph-sun-horizon::before { content: "\e5b6"; }
+.ph-tag::before { content: "\e478"; }
+.ph-tipi::before { content: "\ed30"; }
+.ph-trash::before { content: "\e4a6"; }
+.ph-user::before { content: "\e4c2"; }
+.ph-user-plus::before { content: "\e4d0"; }
+.ph-users-three::before { content: "\e68e"; }
+.ph-warehouse::before { content: "\ecd4"; }
+.ph-warning::before { content: "\e4e0"; }
+.ph-wrench::before { content: "\e5d4"; }
+.ph-x::before { content: "\e4f6"; }
+.ph-x-circle::before { content: "\e4f8"; }

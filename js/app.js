@@ -121,7 +121,7 @@
       l.forEach((p) => { if (p.push) p.push = p.push.filter((x) => x.endpoint !== j.endpoint); });
       const p = l.find((x) => x.id === me.id);
       if (p) p.push = [...(p.push || []), { endpoint: j.endpoint, keys: j.keys }].slice(-5);
-    }, `notifiche ${me.cognome}`);
+    }, `notifiche ${me.cognome}`, true);
   }
   const pushBar = () => (pushOk() && Notification.permission === "default"
     ? `<button class="ghost wide push-on rise" data-act="push">${icon("bell-ringing")}<span>Attiva le notifiche</span></button>` : "");
@@ -149,7 +149,7 @@
     void toastEl.offsetWidth;
     toastEl.classList.add("show");
     clearTimeout(toast.t);
-    toast.t = setTimeout(() => toastEl.classList.remove("show"), 2600);
+    toast.t = setTimeout(() => toastEl.classList.remove("show"), bad ? 5000 : 2600);
   }
 
   async function run(btn, fn) {
@@ -1032,8 +1032,8 @@
 
   /* ---------- actions ---------- */
 
-  const editPerson = (id, fn, msg) =>
-    Store.mutate("personnel", (l) => { const x = l.find((p) => p.id === id); if (!x) throw new Error("Non trovato"); fn(x); }, msg);
+  const editPerson = (id, fn, msg, sure) =>
+    Store.mutate("personnel", (l) => { const x = l.find((p) => p.id === id); if (!x) throw new Error("Non trovato"); fn(x); }, msg, sure);
 
   function afterChange() {
     render();
@@ -1042,6 +1042,7 @@
 
   function login(p) {
     localStorage.setItem(KEY, p.id);
+    Store.snapshot();
     S.me = p;
     S.view = home(p);
     render(true);
@@ -1060,12 +1061,13 @@
       if (!gruppo) throw new Error("Scegli il gruppo");
       checkPw(pw, nome, cognome);
       const salt = uid(), h = await hash(pw, salt);
+      const id = uid(), createdAt = new Date().toISOString();
       const p = await Store.mutate("personnel", (l) => {
         if (l.some(same)) throw new Error("Già registrato: usa Accedi");
-        const p = { id: uid(), nome, cognome, gruppo, salt, hash: h, createdAt: new Date().toISOString() };
+        const p = { id, nome, cognome, gruppo, salt, hash: h, createdAt };
         l.push(p);
         return p;
-      }, `registra ${cognome} ${nome}`);
+      }, `registra ${cognome} ${nome}`, true);
       return login(p);
     }
 
@@ -1075,7 +1077,7 @@
       // ponytail: primo accesso o password azzerata dal comando → la password digitata diventa quella nuova
       checkPw(pw, nome, cognome);
       const salt = uid(), h = await hash(pw, salt);
-      await editPerson(p.id, (x) => { x.salt = salt; x.hash = h; }, `password ${cognome} ${nome}`);
+      await editPerson(p.id, (x) => { x.salt = salt; x.hash = h; }, `password ${cognome} ${nome}`, true);
       toast("Password impostata");
     } else if ((await hash(pw, p.salt)) !== p.hash) {
       throw new Error("Password errata");
@@ -1089,7 +1091,7 @@
     if (me.hash && (await hash(old, me.salt)) !== me.hash) throw new Error("Password attuale errata");
     checkPw(pw, me.nome, me.cognome);
     const salt = uid(), h = await hash(pw, salt);
-    await editPerson(me.id, (x) => { x.salt = salt; x.hash = h; }, `password ${me.cognome} ${me.nome}`);
+    await editPerson(me.id, (x) => { x.salt = salt; x.hash = h; }, `password ${me.cognome} ${me.nome}`, true);
     closeSheet();
     toast("Password cambiata");
   }
@@ -1114,14 +1116,13 @@
     if (lic) Object.assign(r, { sub, ...(luogo && { luogo }), ...(prov && { prov }) });
     if (isCmd(S.me)) r.cmd = "si"; // il comandante non attende approvazione
     else if (!isAdmin(S.me) && grp(S.me)) r.gruppo = grp(S.me); // utente: lo vede anche il capo del suo gruppo
-    await Store.mutate("absences", (l) => {
-      ids.forEach((pid) => {
+    const nuovi = ids.flatMap((pid) => {
         const id = uid(), g = addDays(al, 1);
-        l.push({ id, personId: pid, ...r });
         // guardia → RCO il giorno dopo: senza gruppo né licenza, quindi niente capo, Cte e nullaosta; decide (e riceve la notifica) solo il comandante
-        if (t === "guardia") l.push({ id: uid(), personId: pid, tipo: "rco", dal: g, al: g, note: "", by: r.by, at: r.at, rif: id, ...(r.cmd && { cmd: "si" }) });
-      });
-    },`${lic ? LIC[sub] : TIPI[t].l} ${dal}${al !== dal ? "→" + al : ""}${orario ? ` ${dalle}-${alle}` : ""} ×${ids.length}`);
+        return [{ id, personId: pid, ...r }, ...(t === "guardia" ? [{ id: uid(), personId: pid, tipo: "rco", dal: g, al: g, note: "", by: r.by, at: r.at, rif: id, ...(r.cmd && { cmd: "si" }) }] : [])];
+    });
+    // conferma attesa: chi inserisce spesso chiude subito l'app, e se fallisce il modulo resta compilato
+    await Store.mutate("absences", (l) => { l.push(...nuovi); },`${lic ? LIC[sub] : TIPI[t].l} ${dal}${al !== dal ? "→" + al : ""}${orario ? ` ${dalle}-${alle}` : ""} ×${ids.length}`, true);
     const back = S.back;
     render();
     back ? back() : closeSheet();
@@ -1129,10 +1130,32 @@
   }
 
   async function refresh() {
-    await Store.loadAll();
+    let ch;
+    try { ch = await Store.loadAll(); } catch (e) {
+      if (e.status === 401) { S.scaduta = true; if (S.nuova) reload(); } // token cambiato: serve la versione nuova dell'app
+      throw e;
+    }
     S.last = Date.now();
+    // app rimasta aperta oltre mezzanotte: "Oggi" passa al giorno nuovo
+    if (S.oggi !== today()) { if (S.day === S.oggi) S.day = today(); S.oggi = today(); ch = true; }
+    if (ch) S.dirty = true;
+    ridisegna();
+  }
+
+  // dati cambiati da altri: si ridisegna solo se non si sta scrivendo, altrimenti al giro dopo
+  const scrive = () => !!$("#na") || document.activeElement?.matches("input:not([type=checkbox]):not([type=radio]), textarea, select, [contenteditable]") || (dlg.open && !S.reopen);
+  function ridisegna() {
+    if (!S.dirty || !S.me || scrive()) return;
+    S.dirty = false;
     afterChange();
   }
+  const reload = () => { if (!Store.pending()) location.reload(); };
+  Store.onChange = () => { S.dirty = true; ridisegna(); };
+  Store.onFail = (e) => toast(e.message || "Modifica non salvata", true);
+  Store.onBusy = (on) => { $("#saving").hidden = !on; };
+  addEventListener("beforeunload", (e) => { if (Store.pending()) e.preventDefault(); });
+  // versione nuova pronta: si ricarica quando l'app va in secondo piano, senza interrompere
+  if (navigator.serviceWorker?.controller) navigator.serviceWorker.addEventListener("controllerchange", () => { S.nuova = true; if (S.scaduta) reload(); });
 
   const ACT = {
     bio() { window.bioLogin(); },
@@ -1427,7 +1450,7 @@
     logout() {
       // il dispositivo smette di ricevere; l'endpoint rimasto in personnel risponde 410 e l'invio lo salta
       navigator.serviceWorker?.ready.then((r) => r.pushManager?.getSubscription()).then((s) => s?.unsubscribe()).catch(() => {});
-      localStorage.removeItem(KEY); S.me = null; closeSheet(); render(true);
+      localStorage.removeItem(KEY); Store.forget(); S.me = null; closeSheet(); render(true);
     }
   };
 
@@ -1466,8 +1489,9 @@
     const label = f.elements.label.value.trim() || "S+", dal = f.elements.dal.value, al = f.elements.al.value;
     const posti = Math.max(1, +f.elements.posti.value || 8), we = !!f.elements.we.checked;
     if (!dal || !al || al < dal) throw new Error("Date non valide");
+    const id = "s" + uid().slice(-4);
     await mutCfi((c) => {
-      c.plan.periods.push({ id: "s" + uid().slice(-4), label, dal, al, posti, we, exDays: [] });
+      c.plan.periods.push({ id, label, dal, al, posti, we, exDays: [] });
       c.plan.periods.sort((a, b) => a.dal.localeCompare(b.dal));
     }, `nuovo sottoperiodo ${label}`);
     closeSheet();
@@ -1479,8 +1503,9 @@
     const pids = [...f.querySelectorAll("[name=p]:checked")].map((c) => c.value);
     const min = Math.max(1, +f.elements.min.value || 1);
     if (pids.length < min) { f.querySelector(".chi")?.classList.add("open"); throw new Error(`Scegli almeno ${min} persone`); }
+    const id = "r" + uid().slice(-4);
     await mutCfi((c) => {
-      c.plan.rules.push({ id: "r" + uid().slice(-4), min, pids });
+      c.plan.rules.push({ id, min, pids });
     }, "nuova regola gruppo cfi");
     afterChange();
     toast("Regola aggiunta");
@@ -1576,23 +1601,32 @@
   dlg.addEventListener("close", () => { if (!dlg.open) S.reopen = S.back = null; });
 
   document.addEventListener("visibilitychange", () => {
-    if (!document.hidden && S.me && Date.now() - S.last > 20000) refresh().catch(() => {});
+    if (document.hidden) { if (S.nuova && !scrive() && !dlg.open) reload(); }
+    else if (S.me && Date.now() - S.last > 20000) refresh().catch(() => {});
   });
+  // ad app aperta i dati si aggiornano da soli (GitHub risponde 304, senza consumare quota, se nulla è cambiato)
+  setInterval(() => { if (S.me && !document.hidden && Date.now() - S.last > 40000) refresh().catch(() => {}); ridisegna(); }, 45000);
+
+  function start() {
+    S.me = byId(localStorage.getItem(KEY)) || null;
+    S.view = home(S.me);
+    S.day = S.oggi = today();
+    render(true);
+  }
 
   async function boot() {
-    app.innerHTML = loader;
+    // si parte con quello che c'è: login senza sessione, dati dell'ultima apertura con la sessione; la rete aggiorna dopo
+    const subito = !localStorage.getItem(KEY) || Store.restore();
+    if (subito) start(); else app.innerHTML = loader;
     try {
-      await Store.loadAll();
-      S.last = Date.now();
+      await refresh();
     } catch (e) {
+      if (subito) { if (S.me) toast("Dati dell'ultima apertura: " + e.message, true); return; }
       app.innerHTML = `<div class="boot"><div class="crest">${icon("wrench")}</div><p>${esc(e.message)}</p>
         <button class="ghost" data-act="retry">${icon("arrows-clockwise")}<span>Riprova</span></button></div>`;
       return;
     }
-    S.me = byId(localStorage.getItem(KEY)) || null;
-    S.view = home(S.me);
-    S.day = today();
-    render(true);
+    if (!subito || (!S.me && localStorage.getItem(KEY))) start();
     ensureSub().catch(() => {});
   }
 
