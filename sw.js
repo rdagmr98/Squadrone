@@ -6,8 +6,9 @@ const SHELL = ["./", "css/fonts.css", "css/app.css", "js/bio.js", "js/config.js"
   "fonts/geist.woff2", "fonts/geist-mono.woff2", "fonts/icons.woff2", "manifest.webmanifest", "icons/icon-192.png"];
 self.addEventListener("install", e => e.waitUntil(caches.open("sq-" + V)
   .then(c => c.addAll(SHELL.map(u => new Request(u, { cache: "reload" })))).then(() => self.skipWaiting())));
+// Solo le proprie: la Cache Storage è condivisa con le altre app su rdagmr98.github.io.
 self.addEventListener("activate", e => e.waitUntil(caches.keys()
-  .then(l => Promise.all(l.filter(k => k !== "sq-" + V).map(k => caches.delete(k)))).then(() => self.clients.claim())));
+  .then(l => Promise.all(l.filter(k => k.startsWith("sq-") && k !== "sq-" + V).map(k => caches.delete(k)))).then(() => self.clients.claim())));
 self.addEventListener("fetch", e => {
   const r = e.request;
   if (V === "dev" || r.method !== "GET" || new URL(r.url).origin !== location.origin) return;
