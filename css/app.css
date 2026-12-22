@@ -33,6 +33,11 @@ body {
   -webkit-font-smoothing: antialiased;
   -webkit-tap-highlight-color: transparent;
 }
+/* al tatto scorre body, non la pagina: Samsung Internet disegna la sua barra sulla pagina e ignora scrollbar-width */
+@media screen and (pointer: coarse) {
+  html { height: 100%; overflow: hidden; }
+  body { height: 100dvh; overflow-y: auto; overscroll-behavior: none; }
+}
 body:has(dialog[open]) { overflow: hidden; }
 button, input, textarea, select { font: inherit; color: inherit; }
 input, textarea, select { font-size: 16px; } /* sotto i 16px iOS ingrandisce la pagina quando si tocca il campo */

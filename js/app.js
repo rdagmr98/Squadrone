@@ -1222,6 +1222,8 @@
   addEventListener("appinstalled", () => { S.inst = null; if (S.me && !dlg.open) render(); });
   // iOS ignora user-scalable=no in Safari: il pizzico si ferma qui, il doppio tocco con touch-action (app.css)
   document.addEventListener("gesturestart", (e) => e.preventDefault());
+  // Samsung Internet e Chrome con lo zoom forzato (accessibilità) ignorano viewport e touch-action: si ferma il secondo dito
+  for (const k of ["touchstart", "touchmove"]) document.addEventListener(k, (e) => { if (e.touches.length > 1 && e.cancelable) e.preventDefault(); }, { passive: false });
 
   const ACT = {
     bio() { window.bioLogin(); },
@@ -1237,7 +1239,7 @@
       i.type = i.type === "password" ? "text" : "password";
       t.innerHTML = icon(i.type === "password" ? "eye" : "eye-slash");
     },
-    view(t) { S.view = t.dataset.v; render(true); scrollTo(0, 0); },
+    view(t) { S.view = t.dataset.v; render(true); scrollTo(0, 0); document.body.scrollTop = 0; },
     day(t) { S.day = addDays(S.day, +t.dataset.n); render(true); },
     today() { S.day = today(); render(true); },
     filtro(t) { S.grp = t.dataset.g; render(true); },
