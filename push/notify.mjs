@@ -30,11 +30,14 @@ export function notifiche(before, after, people) {
   for (const a of after) {
     if (!byId.has(a.personId)) continue;
     const b = prev.get(a.id), chi = `${name(a.personId)} · ${what(a)}`;
+    // mod = modificata dopo l'invio: chi deve decidere va riavvisato anche se l'aveva già in coda
+    const nuova = !b || a.mod?.at !== b.mod?.at, by = (a.mod || a).by;
     for (const p of people) {
-      if (p.id !== a.by && pendFor(p, a) && !(b && pendFor(p, b))) add(p.id, "Da approvare", chi);
-      if (p.fn === "aiutante" && licOk(a) && !(b && licOk(b))) add(p.id, "Licenza da registrare", chi);
+      if (p.id !== by && pendFor(p, a) && (nuova || !pendFor(p, b))) add(p.id, a.mod ? "Modifica da approvare" : "Da approvare", chi);
+      if (p.fn === "aiutante" && licOk(a) && (nuova || !licOk(b))) add(p.id, a.mod ? "Licenza modificata da registrare" : "Licenza da registrare", chi);
     }
     if (b && esito(a) && esito(a) !== esito(b)) add(a.personId, esito(a), what(a));
+    if (b && nuova && by !== a.personId) add(a.personId, "Impegno modificato", `${what(a)} (da ${name(by)})`);
     if (!b && a.by && a.by !== a.personId) add(a.personId, "Nuovo impegno", `${what(a)} (da ${name(a.by)})`);
   }
   return out;

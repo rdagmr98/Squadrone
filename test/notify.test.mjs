@@ -34,6 +34,15 @@ assert.deepEqual(who([], [{ ...L, id: "a2", personId: "mubqvhx6r8lx4o", by: "mub
 const G2 = { id: "g2", personId: "u1", by: "u1", tipo: "guardia", dal: "2026-11-05", al: "2026-11-05", gruppo: "officina" };
 assert.deepEqual(who([], [G2, { id: "r2", personId: "u1", by: "u1", tipo: "rco", dal: "2026-11-06", al: "2026-11-06", rif: "g2" }]),
   { mubqvhx6r8lx4o: ["Da approvare", "Da approvare"], capo: ["Da approvare"] });
+// modificata dopo l'accettazione: di nuovo a comandante e capo, poi Cte e Aiutante; ancora in coda: riavvisati lo stesso
+const M = { ...L, al: "2026-11-06", mod: { at: "t1", by: "u1", prima: {} } };
+const rifare = { mubqvhx6r8lx4o: ["Modifica da approvare"], capo: ["Modifica da approvare"] };
+assert.deepEqual(who([{ ...ok, fatta: true }], [M]), rifare);
+assert.deepEqual(who([L], [M]), rifare);
+assert.deepEqual(who([M], [{ ...M, capo: "si" }]), {});
+assert.deepEqual(who([M], [{ ...M, cmd: "si" }]), { cte: ["Modifica da approvare"], aiut: ["Licenza modificata da registrare"], u1: ["Richiesta accettata"] });
+// modificata dal comandante: l'interessato lo sa
+assert.deepEqual(who([G], [{ ...G, dal: "2026-11-07", al: "2026-11-07", mod: { at: "t2", by: "mubqvhx6r8lx4o", prima: {} } }]), { u1: ["Impegno modificato"] });
 // più novità per una persona → una notifica sola
 assert.equal(payload([{ t: "A", b: "x" }, { t: "B", b: "y" }]).title, "2 novità");
 assert.equal(notifiche([], [L], people).get("capo")[0].b, "Rossi Luca · Licenza ordinaria 02/11–04/11");

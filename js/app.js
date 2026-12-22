@@ -81,6 +81,10 @@
   const daApprovare = () => Store.tables.absences.filter(pend);
   const qKey = (a) => (a.cmd === "si" ? "cte" : isCmd(S.me) ? "cmd" : "capo");
   const decide = (a, v) => { const k = qKey(a); a[k] = v; a[k + "At"] = new Date().toISOString(); };
+  // impegno modificato dopo l'invio: mod = { at, by, prima }, prima = ultima versione decisa dal comandante (o la prima inviata)
+  const modTag = (a) => (a.mod ? stTag("mod", "Modificata") : "");
+  const primaTxt = (a) => (a.mod ? "Prima: " + [tl(a.mod.prima), range(a.mod.prima), a.mod.prima.luogo, a.mod.prima.note].filter(Boolean).join(" · ") : "");
+  const canCfi = (id) => isAdmin(S.me) || id === S.me.id; // ognuno segna i propri CFI, gli admin quelli di tutti
   const canDel = (a) => isAdmin(S.me) || a.personId === S.me.id;
   const dt = (s) => (s ? new Date(s).toLocaleString("it-IT", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "");
   // all'Aiutante appena approvata dal comandante; il parere del Cte di Gruppo è mostrato a parte
@@ -125,6 +129,11 @@
   }
   const pushBar = () => (pushOk() && Notification.permission === "default"
     ? `<button class="ghost wide push-on rise" data-act="push">${icon("bell-ringing")}<span>Attiva le notifiche</span></button>` : "");
+  // fuori dalla schermata Home il browser tiene le sue barre: solo installata è a tutto schermo
+  const daInstallare = () => !navigator.standalone && !matchMedia("(display-mode: standalone)").matches && !localStorage.getItem("sq_noinst") && (iosTab() || !!S.inst);
+  const instBar = () => (daInstallare() ? `<div class="inst rise"><span><b>Usala come app, a tutto schermo</b><small>${S.inst ? "Si apre dalla schermata Home, senza barre del browser"
+    : "Tocca Condividi, poi «Aggiungi alla schermata Home»"}</small></span>
+    ${S.inst ? `<button class="chip" data-act="inst">Installa</button>` : ""}<button class="icon-btn sm" data-act="noInst" aria-label="Chiudi">${icon("x")}</button></div>` : "");
   const pushHint = () => iosTab() ? "Per ricevere le notifiche: Condividi → Aggiungi alla schermata Home, poi apri l'app da lì."
     : pushOk() && Notification.permission === "denied" ? "Notifiche bloccate: riattivale dalle impostazioni del telefono." : "";
 
@@ -217,8 +226,8 @@
   const navView = (v, views) =>
     [["oggi", "squares-four", "Oggi"], ["cfi", "calendar-check", "CFI"], ["personale", "users-three", "Personale"], ["me", "user", "Io"]]
       .filter(([k]) => views[k])
-      .map(([k, i, l]) => `<button data-act="view" data-v="${k}" class="${v === k ? "on" : ""}">${icon(i)}<span>${l}</span></button>`)
-      .join("") + (v !== "me" && v !== "cfi" && isAdmin(S.me) ? `<button class="plus" data-act="add" aria-label="Assegna">${icon("plus")}</button>` : "");
+      .map(([k, i, l]) => `<button data-act="view" data-v="${k}" class="${v === k || (v === "miei" && k === "me") ? "on" : ""}">${icon(i)}<span>${l}</span></button>`)
+      .join("") + (!["me", "miei", "cfi"].includes(v) && isAdmin(S.me) ? `<button class="plus" data-act="add" aria-label="Assegna">${icon("plus")}</button>` : "");
 
   function statusCard(acts, d) {
     const a = acts[0], t = a ? tipo(a) : PRESENTE;
@@ -236,20 +245,32 @@
     const t = tipo(a);
     return `<div class="row rise" style="--d:${Math.min(i, 8) + 4};--c:${t.c}">
       <span class="tag">${icon(t.i)}</span>
-      <span class="row-t"><b>${tl(a)}</b><small>${range(a)}${badge(a)}</small>${a.luogo ? `<em>${esc(a.luogo)}</em>` : ""}${a.note ? `<em>${esc(a.note)}</em>` : ""}</span>
+      <span class="row-t"><b>${tl(a)}</b><small>${range(a)}${badge(a)}${stato(a) === "attesa" ? modTag(a) : ""}</small>${a.luogo ? `<em>${esc(a.luogo)}</em>` : ""}${a.note ? `<em>${esc(a.note)}</em>` : ""}</span>
+      ${canDel(a) && a.tipo !== "rco" ? `<button class="icon-btn sm" data-act="edit" data-id="${a.id}" aria-label="Modifica">${icon("note-pencil")}</button>` : ""}
       ${canDel(a) ? `<button class="icon-btn sm" data-act="del" data-id="${a.id}" aria-label="Elimina">${icon("x")}</button>` : ""}
     </div>`;
   };
 
   function meView() {
-    const d = today(), mine = upcoming(S.me.id), r = cfiRankMap(false).get(S.me.id);
-    const cfiCard = r ? `<div class="row tap rise" style="--d:2;--c:#38bdf8;margin-bottom:12px" data-act="cfiPerson" data-id="${S.me.id}">
-      <span class="tag">${icon("calendar-check")}</span>
-      <span class="row-t"><b>CFI · ${r.tot} ${r.tot === 1 ? "giornata" : "giornate"}</b><small>${r.fer} feriali · ${r.we} sab/dom · ${r.pts} pt · #${r.rank} in classifica</small></span>
-      ${icon("caret-right")}</div>` : "";
-    return statusCard(actsOn(S.me.id, d), d) + cfiCard +
+    const d = today(), mine = upcoming(S.me.id);
+    return statusCard(actsOn(S.me.id, d), d) +
       `<button class="cta wide rise" style="--d:2" data-act="add" data-who="${S.me.id}"><span>Nuovo impegno</span><b>${icon("plus")}</b></button>` +
-      (mine.length ? `<h2 class="sec rise" style="--d:3">Prossimi</h2><div class="list">${mine.map(actRow).join("")}</div>` : "");
+      (mine.length ? `<h2 class="sec rise" style="--d:3">Prossimi</h2><div class="list">${mine.map(actRow).join("")}</div>` : "") +
+      `<button class="quiet rise" style="--d:5" data-act="view" data-v="miei">${icon("calendar-check")}<span>I miei CFI</span>${icon("caret-right")}</button>`;
+  }
+
+  // pagina CFI personale: ognuno segna e toglie le proprie giornate
+  function mieiView() {
+    const id = S.me.id, r = cfiRankMap(false).get(id) || { tot: 0, fer: 0, we: 0, rank: "-" };
+    return `<div class="sub-h rise"><button class="icon-btn" data-act="view" data-v="me" aria-label="Indietro">${icon("caret-left")}</button><h2>I miei CFI</h2></div>
+      <div class="shell rise" style="--d:1"><div class="core">
+        <div class="eyebrow">Totale</div>
+        <div class="num">${r.tot}<small> ${r.tot === 1 ? "giornata" : "giornate"}</small></div>
+        <div class="cfi-sub">${r.fer} feriali · ${r.we} sab/dom · #${r.rank} in classifica</div>
+      </div></div>
+      <button class="cta wide rise" style="--d:2" data-act="cfiAdd" data-who="${id}"><span>Segna giornate</span><b>${icon("plus")}</b></button>
+      ${cfiGiornate(id)}
+      <div class="rise" style="--d:4;margin-top:26px">${cfiPregresso(id)}</div>`;
   }
 
   function oggiView() {
@@ -329,10 +350,10 @@
     const p = byId(a.personId), t = tipo(a), by = a.by !== a.personId && byId(a.by);
     const info = [ruolo(p), by && "inserito da " + fullName(by)].filter(Boolean).join(" · ");
     const capo = isCmd(S.me) && a.gruppo ? stTag(a.capo || "attesa", `Capo ${GRUPPI[a.gruppo]}: ${ST[a.capo || "attesa"].toLowerCase()}`) : "";
-    return `<div class="req rise" style="--d:${Math.min(i, 8) + 1};--c:${t.c}">
+    return `<div class="req${a.mod ? " mod" : ""} rise" style="--d:${Math.min(i, 8) + 1};--c:${t.c}">
       <div class="row">
         <span class="tag">${icon(t.i)}</span>
-        <span class="row-t"><b>${esc(fullName(p))}</b><small>${tl(a)} · ${range(a)}</small>${a.luogo ? `<em>${esc(a.luogo)}</em>` : ""}${a.note ? `<em>${esc(a.note)}</em>` : ""}${info || capo ? `<em>${esc(info)}${capo}</em>` : ""}</span>
+        <span class="row-t"><b>${esc(fullName(p))}</b><small>${tl(a)} · ${range(a)}${modTag(a)}</small>${a.mod ? `<em class="prima">${esc(primaTxt(a))}</em>` : ""}${a.luogo ? `<em>${esc(a.luogo)}</em>` : ""}${a.note ? `<em>${esc(a.note)}</em>` : ""}${info || capo ? `<em>${esc(info)}${capo}</em>` : ""}</span>
       </div>
       <div class="req-act">
         <button class="ghost" data-act="ok" data-id="${a.id}" data-v="no">${icon("x")}<span>Rifiuta</span></button>
@@ -376,12 +397,12 @@
     const { all, l, sel } = licList(), todo = all.filter(daFare).length, fatte = all.filter((a) => a.fatta).length, f = S.lic;
     const row = (a, i) => {
       const p = byId(a.personId), by = a.by !== a.personId && byId(a.by);
-      const iter = [by && `Inserita da ${fullName(by)} ${dt(a.at)}`, a.cmdAt && `Comandante ${dt(a.cmdAt)}`, a.cteAt && `Cte di Gruppo ${dt(a.cteAt)}`, a.fatta && `Registrata ${dt(a.fattaAt)}`];
+      const iter = [by && `Inserita da ${fullName(by)} ${dt(a.at)}`, a.cmdAt && `Comandante ${dt(a.cmdAt)}`, a.cteAt && `Cte di Gruppo ${dt(a.cteAt)}`, a.mod && `Modificata ${dt(a.mod.at)}. ${primaTxt(a)}`, a.fatta && `Registrata ${dt(a.fattaAt)}`];
       // ponytail: celle vuote senza "—": su mobile spariscono (:empty), su desktop il trattino lo mette il CSS
       return `<div class="lic-r rise" style="--d:${Math.min(i, 8) + 2}">
         <input type="checkbox" class="sel" data-change="sel" value="${a.id}" ${S.sel.has(a.id) ? "checked" : ""} aria-label="Stampa nullaosta">
         <button class="chk" data-act="fatta" data-id="${a.id}" title="${a.fatta ? "Rimetti da fare" : "Segna come fatta"}" aria-pressed="${!!a.fatta}">${a.fatta ? "Fatta" : "Da fare"}</button>
-        <span data-l="Nominativo"><b>${esc(fullName(p))}</b><small>${esc(ruolo(p))}</small></span>
+        <span data-l="Nominativo"><b>${esc(fullName(p))}</b><small>${esc(ruolo(p))}${modTag(a)}</small></span>
         <span data-l="Tipo">${esc(LIC[a.sub] || "")}</span>
         <span data-l="Luogo">${esc(a.luogo || "")}</span>
         <span data-l="Dal">${dn(a.dal)}</span>
@@ -463,10 +484,10 @@
     }
     // Aiutante: solo Licenze · Cte: niente "Io" (figure di controllo, non effettivi)
     const staff = isStaff(S.me) && !isAiut(S.me), views = isAiut(S.me) ? { licenze: licenzeView }
-      : { ...(staff && { oggi: oggiView, cfi: cfiView, personale: personaleView, richieste: richiesteView }), ...(!isCte(S.me) && { me: meView }) };
+      : { ...(staff && { oggi: oggiView, cfi: cfiView, personale: personaleView, richieste: richiesteView }), ...(!isCte(S.me) && { me: meView, miei: mieiView }) };
     const v = views[S.view] ? S.view : home(S.me);
     app.classList.toggle("wide", v === "licenze");
-    app.innerHTML = header() + pushBar() + views[v]();
+    app.innerHTML = header() + (v === "miei" ? "" : instBar() + pushBar()) + views[v]();
     nav.hidden = !staff;
     if (staff) nav.innerHTML = navView(v, views);
     // badge sull'icona dell'app installata (dove supportato): richieste da approvare
@@ -527,14 +548,15 @@
     S.reopen = () => personSheet(id);
   }
 
-  function addSheet(who) {
+  // ed = impegno da modificare: stesso modulo, già compilato
+  function addSheet(who, ed) {
     S.back = S.reopen;
     S.reopen = null;
     const p = who && byId(who), multi = !p;
     const d = multi && S.view === "oggi" ? S.day : today();
     sheet(`
-      <form id="addForm" class="add" novalidate>
-        <h3>${multi ? "Assegna" : p.id === S.me.id ? "Nuovo impegno" : esc(fullName(p))}</h3>
+      <form id="addForm" class="add" novalidate ${ed ? `data-edit="${ed.id}"` : ""}>
+        <h3>${ed ? "Modifica impegno" : multi ? "Assegna" : p.id === S.me.id ? "Nuovo impegno" : esc(fullName(p))}</h3>
         ${multi ? `<div class="chi">
           <button type="button" class="chi-btn" data-act="chi">${icon("users-three")}<span class="chi-l">Chi</span><b class="chi-n"></b>${icon("caret-down")}</button>
           <div class="chi-pane">
@@ -560,8 +582,13 @@
           <label><small>Alle</small><input type="time" name="alle" step="900"></label>
         </div>
         <textarea name="note" rows="2" placeholder="Note"></textarea>
-        <button class="cta wide" type="submit"><span>Salva</span><b>${icon("check")}</b></button>
+        ${ed && !isCmd(S.me) ? `<p class="cfi-sub">La modifica va approvata di nuovo da tutti.</p>` : ""}
+        <button class="cta wide" type="submit"><span>${ed ? "Salva modifica" : "Salva"}</span><b>${icon("check")}</b></button>
       </form>`);
+    if (!ed) return;
+    const f = $("#addForm");
+    ["tipo", "sub", "luogo", "prov", "dal", "al", "dalle", "alle", "note"].forEach((k) => { if (ed[k]) f.elements[k].value = ed[k]; });
+    f.elements.al.min = ed.dal;
   }
 
   // Etichetta del campo "Chi": primi 2 cognomi + contatore, "Tutti" se tutti
@@ -777,31 +804,39 @@
       <div class="list rise" style="--d:6">${simRank.map((r, i) => cfiRankRow(r, i, true)).join("")}</div>`;
   }
 
+  const cfiPregresso = (id) => {
+    const adj = cfiObj().adj[id] || {};
+    return `<div class="shell" style="margin-bottom:12px"><div class="core">
+        <div class="eyebrow" style="margin-bottom:10px">Giornate precedenti all'app</div>
+        <div class="cfi-per-ctl" style="justify-content:space-between">${[["fer", "Feriali"], ["we", "Weekend"]].map(([k, l]) => `
+          <span class="cfi-step"><small>${l}</small>
+            <button type="button" data-act="cfiAdj" data-id="${id}" data-k="${k}" data-d="-1" aria-label="${l}: una in meno">−</button>
+            <b>${adj[k] || 0}</b>
+            <button type="button" data-act="cfiAdj" data-id="${id}" data-k="${k}" data-d="1" aria-label="${l}: una in più">+</button>
+          </span>`).join("")}
+        </div>
+      </div></div>`;
+  };
+  const cfiGiornate = (id) => {
+    const days = cfiObj().days[id] || [], ranges = groupRanges(days);
+    return `<div class="eyebrow" style="margin:20px 4px 10px">Periodi e giornate registrate (${days.length} gg)</div>
+      ${ranges.length ? `<div class="list">${ranges.map((g) => `<div class="row" style="--c:#38bdf8">
+        <span class="tag">${icon("calendar-check")}</span>
+        <span class="row-t"><b>${g.dal === g.al ? fmt(g.dal, { weekday: "short", day: "numeric", month: "short", year: "numeric" }) : `${fmt(g.dal)} – ${fmt(g.al)}`}</b>
+          <small>${g.n} ${g.n === 1 ? "giorno" : "giorni"}${g.we ? ` (${g.we} sab/dom)` : ""}</small></span>
+        ${canCfi(id) ? `<button class="icon-btn sm" data-act="cfiDelRange" data-id="${id}" data-dal="${g.dal}" data-al="${g.al}" aria-label="Rimuovi">${icon("x")}</button>` : ""}
+      </div>`).join("")}</div>` : `<p class="empty" style="padding:18px 0">Nessuna giornata registrata</p>`}`;
+  };
+
   function cfiPersonSheet(id) {
     const p = byId(id);
     if (!p) return closeSheet();
-    const c = cfiObj(), adm = isAdmin(S.me), r = cfiRankMap(false).get(id) || { tot: 0, fer: 0, we: 0, pts: 0, rank: "-" };
-    const adj = (c.adj && c.adj[id]) || { fer: 0, we: 0 };
-    const ranges = groupRanges(c.days[id] || []);
+    const adm = isAdmin(S.me), r = cfiRankMap(false).get(id) || { tot: 0, fer: 0, we: 0, pts: 0, rank: "-" };
     const d0 = today();
     sheet(`
       <div class="sh-head"><span class="av lg" style="--c:#38bdf8">${initials(p)}</span>
         <div><b>${esc(fullName(p))}</b><small>Rank #${r.rank} · ${r.tot} gg CFI (${r.fer} fer + ${r.we} we) · ${r.pts} pt</small></div></div>
-      ${adm ? `<div class="shell" style="margin-bottom:12px"><div class="core">
-        <div class="eyebrow" style="margin-bottom:10px">Contatore pregresso manuale</div>
-        <div class="cfi-per-ctl" style="justify-content:space-between">
-          <span class="cfi-step"><small>Feriali</small>
-            <button type="button" data-act="cfiAdj" data-id="${id}" data-k="fer" data-d="-1">−</button>
-            <b>${adj.fer || 0}</b>
-            <button type="button" data-act="cfiAdj" data-id="${id}" data-k="fer" data-d="1">+</button>
-          </span>
-          <span class="cfi-step"><small>Weekend</small>
-            <button type="button" data-act="cfiAdj" data-id="${id}" data-k="we" data-d="-1">−</button>
-            <b>${adj.we || 0}</b>
-            <button type="button" data-act="cfiAdj" data-id="${id}" data-k="we" data-d="1">+</button>
-          </span>
-        </div>
-      </div></div>
+      ${adm ? cfiPregresso(id) + `
       <form id="cfiAddForm" class="add" style="margin-bottom:14px">
         <input type="hidden" name="p" value="${id}">
         <div class="eyebrow">Segna periodo / giornate CFI</div>
@@ -815,22 +850,16 @@
         </div>
         <button class="cta wide" type="submit"><span>Aggiungi giornate CFI</span><b>${icon("plus")}</b></button>
       </form>` : ""}
-      <div class="eyebrow" style="margin:12px 4px 8px">Periodi e giornate registrate (${(c.days[id] || []).length} gg)</div>
-      ${ranges.length ? `<div class="list">${ranges.map((g) => `<div class="row" style="--c:#38bdf8">
-        <span class="tag">${icon("calendar-check")}</span>
-        <span class="row-t"><b>${g.dal === g.al ? fmt(g.dal, { weekday: "short", day: "numeric", month: "short", year: "numeric" }) : `${fmt(g.dal)} – ${fmt(g.al)}`}</b>
-          <small>${g.n} ${g.n === 1 ? "giorno" : "giorni"}${g.we ? ` (${g.we} sab/dom)` : ""}</small></span>
-        ${adm ? `<button class="icon-btn sm" data-act="cfiDelRange" data-id="${id}" data-dal="${g.dal}" data-al="${g.al}" aria-label="Rimuovi">${icon("x")}</button>` : ""}
-      </div>`).join("")}</div>` : `<p class="empty" style="padding:18px 0">Nessuna giornata puntuale registrata</p>`}`);
+      ${cfiGiornate(id)}`);
     S.reopen = () => cfiPersonSheet(id);
   }
 
-  function cfiAddSheet() {
+  function cfiAddSheet(who) {
     const d0 = today();
     sheet(`
       <form id="cfiAddForm" class="add" novalidate>
         <h3>Segna giornate CFI</h3>
-        <div class="chi">
+        ${who ? `<input type="hidden" name="p" value="${who}">` : `<div class="chi">
           <button type="button" class="chi-btn" data-act="chi">${icon("users-three")}<span class="chi-l">Chi</span><b class="chi-n"></b>${icon("caret-down")}</button>
           <div class="chi-pane">
             <div class="search">${icon("magnifying-glass")}<input type="search" placeholder="Cerca" data-input="q" autocomplete="off"></div>
@@ -838,7 +867,7 @@
             <div class="chi-list">${people().map((x) => `<label class="chi-r" data-name="${esc(norm(fullName(x) + " " + x.nome + " " + x.cognome))}">
               <input type="checkbox" name="p" value="${x.id}"><span class="av">${initials(x)}</span><span>${esc(fullName(x))}</span>${icon("check")}</label>`).join("")}</div>
           </div>
-        </div>
+        </div>`}
         <div class="dates">
           <label><small>Dal</small><input type="date" name="dal" value="${d0}"></label>
           <label><small>Al</small><input type="date" name="al" value="${d0}" min="${d0}"></label>
@@ -1096,6 +1125,30 @@
     toast("Password cambiata");
   }
 
+  // campi scelti nel modulo; il resto del record sono persona, autore e decisioni
+  const CAMPI = ["tipo", "dal", "al", "note", "dalle", "alle", "sub", "luogo", "prov"];
+  const campi = (a) => Object.fromEntries(CAMPI.filter((k) => a[k]).map((k) => [k, a[k]]));
+
+  // Modifica di un impegno già inviato: cadono tutte le decisioni (capo, comandante, Cte, registrazione) e si riparte
+  async function doEdit(id, r) {
+    const at = new Date().toISOString(), rcoId = uid(), cmd = isCmd(S.me) && { cmd: "si" };
+    const cambia = (a, nuovo) => {
+      const mod = { at, by: S.me.id, prima: a.mod && !a.cmd ? a.mod.prima : campi(a) };
+      return { id: a.id, personId: a.personId, by: a.by, at: a.at, ...(a.gruppo && { gruppo: a.gruppo }), ...(a.rif && { rif: a.rif }), note: "", ...campi(nuovo), ...cmd, mod };
+    };
+    await Store.mutate("absences", (l) => {
+      const i = l.findIndex((x) => x.id === id), a = l[i];
+      if (!a || !canDel(a)) throw new Error("Impegno non trovato");
+      if (CAMPI.every((k) => (a[k] || "") === (r[k] || ""))) throw new Error("Nessuna modifica");
+      l[i] = cambia(a, r);
+      // l'RCO segue la guardia: si sposta, nasce o sparisce con lei
+      const j = l.findIndex((x) => x.rif === id), g = addDays(r.al, 1), rco = { tipo: "rco", dal: g, al: g };
+      if (r.tipo !== "guardia") { if (j >= 0) l.splice(j, 1); }
+      else if (j < 0) l.push({ id: rcoId, personId: a.personId, ...rco, note: "", by: S.me.id, at, rif: id, ...cmd });
+      else if (l[j].dal !== g || l[j].cmd === "no") l[j] = cambia(l[j], rco);
+    }, `modifica ${TIPI[r.tipo].l} ${r.dal}${r.al !== r.dal ? "→" + r.al : ""}`, true);
+  }
+
   async function doAdd(f) {
     const ids = [...f.querySelectorAll("[name=p]")].filter((c) => c.type === "hidden" || c.checked).map((c) => c.value);
     const t = f.elements.tipo.value, note = f.elements.note.value.trim(), dal = f.elements.dal.value;
@@ -1114,6 +1167,13 @@
     const r = { tipo: t, dal, al, note, by: S.me.id, at: new Date().toISOString() };
     if (orario) Object.assign(r, { dalle, alle });
     if (lic) Object.assign(r, { sub, ...(luogo && { luogo }), ...(prov && { prov }) });
+    if (f.dataset.edit) {
+      await doEdit(f.dataset.edit, r);
+      const back = S.back;
+      render();
+      back ? back() : closeSheet();
+      return toast(isCmd(S.me) ? "Modifica salvata" : "Modifica inviata per approvazione");
+    }
     if (isCmd(S.me)) r.cmd = "si"; // il comandante non attende approvazione
     else if (!isAdmin(S.me) && grp(S.me)) r.gruppo = grp(S.me); // utente: lo vede anche il capo del suo gruppo
     const nuovi = ids.flatMap((pid) => {
@@ -1157,6 +1217,12 @@
   // versione nuova pronta: si ricarica quando l'app va in secondo piano, senza interrompere
   if (navigator.serviceWorker?.controller) navigator.serviceWorker.addEventListener("controllerchange", () => { S.nuova = true; if (S.scaduta) reload(); });
 
+  // Android/Chrome: il browser offre l'installazione, il pulsante sta in instBar
+  addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); S.inst = e; if (S.me && !dlg.open && !scrive()) render(); });
+  addEventListener("appinstalled", () => { S.inst = null; if (S.me && !dlg.open) render(); });
+  // iOS ignora user-scalable=no in Safari: il pizzico si ferma qui, il doppio tocco con touch-action (app.css)
+  document.addEventListener("gesturestart", (e) => e.preventDefault());
+
   const ACT = {
     bio() { window.bioLogin(); },
     mode(t) {
@@ -1182,6 +1248,12 @@
     profile: profileSheet,
     close: closeSheet,
     add: (t) => addSheet(t.dataset.who),
+    edit(t) {
+      const a = Store.tables.absences.find((x) => x.id === t.dataset.id);
+      if (a && canDel(a)) addSheet(a.personId, a);
+    },
+    inst: (t) => run(t, async () => { S.inst.prompt(); await S.inst.userChoice; S.inst = null; render(); }),
+    noInst() { localStorage.setItem("sq_noinst", "1"); render(); },
     person: (t) => personSheet(t.dataset.id),
     del: (t) => run(t, async () => {
       // con la guardia se ne va anche il suo RCO (rif)
@@ -1266,9 +1338,10 @@
       render();
     }),
     cfiPerson: (t) => cfiPersonSheet(t.dataset.id),
-    cfiAdd: () => cfiAddSheet(),
+    cfiAdd: (t) => cfiAddSheet(t.dataset.who),
     cfiAdj: (t) => run(t, async () => {
       const id = t.dataset.id, k = t.dataset.k, d = +t.dataset.d;
+      if (!canCfi(id)) throw new Error("Non autorizzato");
       await mutCfi((c) => {
         const a = (c.adj[id] = c.adj[id] || { fer: 0, we: 0 });
         a[k] = Math.max(0, (a[k] || 0) + d);
@@ -1276,9 +1349,11 @@
       afterChange();
     }),
     cfiDelRange: (t) => run(t, async () => {
-      const id = t.dataset.id, dal = t.dataset.dal, al = t.dataset.al;
+      const id = t.dataset.id, dal = t.dataset.dal, al = t.dataset.al, fuori = (d) => d < dal || d > al;
+      if (!canCfi(id)) throw new Error("Non autorizzato");
       await mutCfi((c) => {
-        c.days[id] = (c.days[id] || []).filter((d) => d < dal || d > al);
+        c.days[id] = (c.days[id] || []).filter(fuori);
+        if (c.mie?.[id]) c.mie[id] = c.mie[id].filter(fuori);
       }, `rimuovi cfi ${byId(id)?.cognome || id}`);
       afterChange();
       toast("Giornate CFI rimosse");
@@ -1439,7 +1514,7 @@
         });
         people().forEach((p) => {
           const base = (c.days[p.id] || []).filter((d) => !(pDal && pAl && d >= pDal && d <= pAl));
-          const add = [...(map[p.id] || [])];
+          const add = [...(map[p.id] || []), ...(c.mie?.[p.id] || [])];
           const merged = [...new Set([...base, ...add])].sort();
           if (merged.length) c.days[p.id] = merged; else delete c.days[p.id];
         });
@@ -1459,12 +1534,16 @@
     const dal = f.elements.dal.value, al = f.elements.al.value < dal ? dal : f.elements.al.value;
     const we = !!f.elements.we?.checked, noFest = !!f.elements.noFest?.checked;
     if (!ids.length) { f.querySelector(".chi")?.classList.add("open"); throw new Error("Scegli chi"); }
+    if (!ids.every(canCfi)) throw new Error("Non autorizzato");
     if (!dal) throw new Error("Scegli le date");
     const days = CFI.giorniAttivi({ dal, al, we }, noFest);
     if (!days.length) throw new Error("Nessun giorno attivo nell'intervallo scelto");
+    const me = S.me, piu = (o, id) => { o[id] = [...new Set([...(o[id] || []), ...days])].sort(); };
     await mutCfi((c) => {
-      ids.forEach((id) => { c.days[id] = [...new Set([...(c.days[id] || []), ...days])].sort(); });
-    }, `cfi +${days.length}g ×${ids.length}`);
+      ids.forEach((id) => piu(c.days, id));
+      // mie = segnate dall'interessato: la conferma dei turni pianificati non le cancella
+      if (ids.includes(me.id)) piu(c.mie = c.mie || {}, me.id);
+    }, `cfi +${days.length}g ×${ids.length} da ${me.cognome}`);
     afterChange();
     if (!S.reopen) closeSheet();
     toast(`Aggiunte ${days.length} giornate CFI`);

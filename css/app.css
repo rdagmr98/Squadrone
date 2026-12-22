@@ -15,8 +15,15 @@
 
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
-html { -webkit-text-size-adjust: 100%; }
+/* come un'app: niente zoom, niente scorrimento laterale né barre, niente rimbalzo */
+html { -webkit-text-size-adjust: 100%; touch-action: pan-x pan-y; overscroll-behavior: none; }
+@media (pointer: coarse) {
+  * { scrollbar-width: none; }
+  ::-webkit-scrollbar { display: none; }
+  button, .tap, nav { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+}
 body {
+  overflow-x: hidden;
   margin: 0;
   min-height: 100dvh;
   background: var(--bg);
@@ -28,6 +35,7 @@ body {
 }
 body:has(dialog[open]) { overflow: hidden; }
 button, input, textarea, select { font: inherit; color: inherit; }
+input, textarea, select { font-size: 16px; } /* sotto i 16px iOS ingrandisce la pagina quando si tocca il campo */
 button { background: none; border: 0; padding: 0; cursor: pointer; }
 button:disabled { opacity: .35; cursor: default; }
 :focus-visible { outline: 2px solid rgba(96, 165, 250, .7); outline-offset: 2px; }
@@ -211,6 +219,15 @@ input[type=date]::-webkit-date-and-time-value, input[type=time]::-webkit-date-an
 .row-t small { color: var(--c, var(--mute)); font-size: 13px; }
 .row-t em { font-style: normal; color: var(--mute); font-size: 13px; overflow-wrap: anywhere; }
 
+/* voce secondaria in fondo alla pagina · intestazione delle pagine interne · invito a installare */
+.quiet { display: flex; align-items: center; gap: 8px; min-height: 44px; margin: 26px auto 0; padding: 0 14px; color: var(--mute); font-size: 14px; }
+.sub-h { display: flex; align-items: center; gap: 12px; margin-bottom: 18px; }
+.sub-h h2 { margin: 0; font-size: 22px; font-weight: 600; letter-spacing: -.02em; }
+.inst { display: flex; align-items: center; gap: 10px; margin: -6px 0 18px; padding: 10px 10px 10px 16px; border-radius: 20px; border: 1px solid var(--line); background: var(--faint); }
+.inst > span { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.inst b { font-weight: 500; font-size: 14px; }
+.inst small { color: var(--mute); font-size: 13px; }
+
 /* oggi */
 .daybar { display: flex; align-items: center; gap: 10px; margin-bottom: 16px; }
 .day-l { position: relative; flex: 1; display: grid; justify-items: center; gap: 2px; padding: 4px 0; cursor: pointer; }
@@ -312,6 +329,9 @@ input[type=date]::-webkit-date-and-time-value, input[type=time]::-webkit-date-an
 .st.no { color: var(--warn); background: rgba(248, 113, 113, .12); }
 .st.si { color: var(--ok); background: rgba(52, 211, 153, .12); }
 .req { border-radius: 20px; background: rgba(255, 255, 255, .03); border: 1px solid rgba(255, 255, 255, .055); padding-bottom: 10px; }
+.st.mod { color: #c4b5fd; background: rgba(167, 139, 250, .16); }
+.req.mod { border-color: rgba(167, 139, 250, .5); background: rgba(167, 139, 250, .07); }
+.row-t .prima { color: #c4b5fd; }
 .req .row { background: none; border: 0; }
 .req-act { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 0 10px; }
 .req-act .ghost { height: 46px; padding: 0 12px; }
@@ -509,7 +529,7 @@ option { background: #0b0d12; color: var(--ink); }
 .cfi-lock-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 10px; }
 .cfi-lock-row label { display: grid; gap: 4px; }
 .cfi-lock-row small { font-size: 10px; text-transform: uppercase; letter-spacing: .1em; color: var(--mute); }
-.cfi-lock-row input { min-height: 40px; padding: 6px 10px; font-size: 14px; border-radius: 12px; }
+.cfi-lock-row input { min-height: 40px; padding: 6px 10px; border-radius: 12px; }
 
 /* nullaosta: anteprima modificabile a schermo, 4 per A4 in stampa (taglio in quarti, copia unica) */
 #na { position: fixed; inset: 0; z-index: 50; overflow: auto; padding: 0 16px 40px; background: var(--bg); }
