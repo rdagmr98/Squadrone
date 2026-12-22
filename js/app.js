@@ -170,7 +170,7 @@
   function sheet(html) {
     $(".sheet-body", dlg).innerHTML = html;
     if (!dlg.open) dlg.showModal();
-    dlg.scrollTop = 0;
+    dlg.scrollTop = $(".sheet-body", dlg).scrollTop = 0;
   }
 
   function closeSheet() {

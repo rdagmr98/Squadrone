@@ -33,11 +33,6 @@ body {
   -webkit-font-smoothing: antialiased;
   -webkit-tap-highlight-color: transparent;
 }
-/* al tatto scorre body, non la pagina: Samsung Internet disegna la sua barra sulla pagina e ignora scrollbar-width */
-@media screen and (pointer: coarse) {
-  html { height: 100%; overflow: hidden; }
-  body { height: 100dvh; overflow-y: auto; overscroll-behavior: none; }
-}
 body:has(dialog[open]) { overflow: hidden; }
 button, input, textarea, select { font: inherit; color: inherit; }
 input, textarea, select { font-size: 16px; } /* sotto i 16px iOS ingrandisce la pagina quando si tocca il campo */
@@ -571,4 +566,20 @@ body:has(#na) { overflow: hidden; }
   .na-bar { display: none; }
   /* 297mm / 4: i tagli cadono a metà e a un quarto del foglio */
   .na { width: 210mm; max-width: none; height: 74mm; margin: 0; overflow: hidden; padding: 5mm 14mm; border-radius: 0; box-shadow: none; border-bottom: 1px dashed #000; break-inside: avoid; }
+}
+
+/* Samsung Internet disegna la sua barra su ogni contenitore che scorre e ignora scrollbar-width e ::-webkit-scrollbar:
+   chi scorre è 32px più largo del suo riquadro, così la barra cade fuori vista. iOS escluso: lì basta scrollbar-width. */
+@supports not (-webkit-touch-callout: none) {
+  @media screen and (pointer: coarse) {
+    html { height: 100%; overflow: hidden; }
+    body { width: calc(100% + 32px); height: 100dvh; padding-right: 32px; overflow-y: auto; overscroll-behavior: none; }
+    #sheet { overflow: clip; }
+    #sheet[open] { display: flex; flex-direction: column; }
+    .grab { flex: none; }
+    .sheet-body { width: calc(100% + 32px); min-height: 0; padding-right: 48px; overflow: hidden auto; overscroll-behavior: contain; }
+    .chi-pane { overflow: clip; }
+    .chi-list { width: calc(100% + 32px); padding-right: 32px; }
+    #na { right: -32px; padding-right: 48px; }
+  }
 }
