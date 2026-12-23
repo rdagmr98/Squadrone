@@ -53,6 +53,8 @@
   // i rifiutati (dal comandante o, per le licenze, dal Cte di Gruppo) non contano come assenza, ma restano visibili in "Prossimi" a chi li ha chiesti
   const actsOn = (pid, d) => Store.tables.absences.filter((a) => a.personId === pid && a.cmd !== "no" && a.cte !== "no" && a.dal <= d && d <= a.al);
   const upcoming = (pid) => Store.tables.absences.filter((a) => a.personId === pid && a.al >= today()).sort((a, b) => a.dal.localeCompare(b.dal));
+  // impegni non rifiutati di una persona che toccano il periodo (id = impegno in modifica: lui e il suo RCO non contano)
+  const inPeriodo = (dal, al, id) => Store.tables.absences.filter((a) => a.id !== id && !(id && a.rif === id) && a.cmd !== "no" && a.cte !== "no" && a.dal <= al && dal <= a.al);
   const hm = () => { const n = new Date(); return `${pad(n.getHours())}:${pad(n.getMinutes())}`; };
   // assenza oraria: assente solo dentro la sua fascia di oggi; fuori fascia (o in altri giorni) resta presente
   const assente = (a, d) => a.tipo !== "orario" || (d === today() && a.dalle <= hm() && hm() < a.alle);
@@ -73,6 +75,14 @@
   // Licenza: accettata col sì del comandante; il Cte di Gruppo (cte) può solo rifiutarla dopo · poi l'Aiutante Maggiore la registra (fatta)
   const stato = (a) => (a.tipo === "licenza" && a.cmd === "si" ? (a.cte === "no" ? "no" : "si") : a.cmd || "attesa");
   const stTag = (s, txt = ST[s]) => ` <span class="st ${s}">${txt}</span>`;
+  // a che punto è l'impegno, detto a chi l'ha chiesto (il parere del capo resta al comandante)
+  const passo = (a) => {
+    const s = stato(a);
+    if (s === "attesa") return !a.gruppo ? "Ora al Comandante" : a.capo ? "Vista dal capo, ora al Comandante" : "Ora al capo e al Comandante";
+    if (a.tipo !== "licenza") return "";
+    if (s === "no") return a.cmd === "si" ? "Rifiutata dal Cte di Gruppo" : "Rifiutata dal Comandante";
+    return a.fatta ? "Registrata dall'Aiutante Maggiore" : "Approvata, ora all'Aiutante Maggiore";
+  };
   const badge = (a) => (stato(a) === "si" ? "" : stTag(stato(a)));
   const canApprove = (p) => isCmd(p) || !!capoDi(p) || isCte(p);
   // coda del Cte di Gruppo: solo licenze già accettate dal comandante
@@ -154,6 +164,15 @@
     toastEl.classList.add("show");
     clearTimeout(toast.t);
     toast.t = setTimeout(() => toastEl.classList.remove("show"), bad ? 5000 : 2600);
+  }
+
+  // un tocco per sbaglio non cancella né approva: serve il secondo entro 3 secondi
+  function sicuro(t, cosa) {
+    if (t.classList.contains("sure")) return true;
+    t.classList.add("sure");
+    setTimeout(() => t.classList.remove("sure"), 3000);
+    toast("Tocca di nuovo per " + cosa);
+    return false;
   }
 
   async function run(btn, fn) {
@@ -240,7 +259,7 @@
     const t = tipo(a);
     return `<div class="row rise" style="--d:${Math.min(i, 8) + 4};--c:${t.c}">
       <span class="tag">${icon(t.i)}</span>
-      <span class="row-t"><b>${tl(a)}</b><small>${range(a)}${badge(a)}${stato(a) === "attesa" ? modTag(a) : ""}</small>${a.luogo ? `<em>${esc(a.luogo)}</em>` : ""}${a.note ? `<em>${esc(a.note)}</em>` : ""}</span>
+      <span class="row-t"><b>${tl(a)}</b><small>${range(a)}${badge(a)}${stato(a) === "attesa" ? modTag(a) : ""}</small>${a.luogo ? `<em>${esc(a.luogo)}</em>` : ""}${a.note ? `<em>${esc(a.note)}</em>` : ""}${passo(a) ? `<em>${passo(a)}</em>` : ""}</span>
       ${canDel(a) && a.tipo !== "rco" ? `<button class="icon-btn sm" data-act="edit" data-id="${a.id}" aria-label="Modifica">${icon("note-pencil")}</button>` : ""}
       ${canDel(a) ? `<button class="icon-btn sm" data-act="del" data-id="${a.id}" aria-label="Elimina">${icon("x")}</button>` : ""}
     </div>`;
@@ -341,6 +360,18 @@
       ${ctl.length ? `<h2 class="sec rise" style="--d:2">Funzioni di controllo<b>${ctl.length}</b></h2><div class="list">${ctl.map(pRow).join("")}</div>` : ""}`;
   }
 
+  // per decidere: il giorno del periodo con più assenti nello stesso gruppo, senza contare chi chiede
+  function altriAssenti(a) {
+    const g = grp(byId(a.personId)), l = people().filter((p) => p.id !== a.personId && (!g || grp(p) === g)), acts = inPeriodo(a.dal, a.al, a.id);
+    let max = [], quando = "";
+    for (let d = a.dal; d <= a.al; d = addDays(d, 1)) {
+      const via = l.filter((p) => acts.some((x) => x.personId === p.id && x.tipo !== "orario" && x.dal <= d && d <= x.al));
+      if (via.length > max.length) { max = via; quando = d; }
+    }
+    const dove = g ? GRUPPI[g] : "Squadrone";
+    return max.length ? `${dove}: ${max.length} su ${l.length + 1} già assenti${a.dal === a.al ? "" : " il " + fmt(quando)} (${max.slice(0, 4).map((p) => p.cognome).join(", ")}${max.length > 4 ? ` +${max.length - 4}` : ""})` : `${dove}: nessun altro assente`;
+  }
+
   function reqRow(a, i) {
     const p = byId(a.personId), t = tipo(a), by = a.by !== a.personId && byId(a.by);
     const info = [ruolo(p), by && "inserito da " + fullName(by)].filter(Boolean).join(" · ");
@@ -348,7 +379,7 @@
     return `<div class="req${a.mod ? " mod" : ""} rise" style="--d:${Math.min(i, 8) + 1};--c:${t.c}">
       <div class="row">
         <span class="tag">${icon(t.i)}</span>
-        <span class="row-t"><b>${esc(fullName(p))}</b><small>${tl(a)} · ${range(a)}${modTag(a)}</small>${a.mod ? `<em class="prima">${esc(primaTxt(a))}</em>` : ""}${a.luogo ? `<em>${esc(a.luogo)}</em>` : ""}${a.note ? `<em>${esc(a.note)}</em>` : ""}${info || capo ? `<em>${esc(info)}${capo}</em>` : ""}</span>
+        <span class="row-t"><b>${esc(fullName(p))}</b><small>${tl(a)} · ${range(a)}${a.tipo === "licenza" ? ` · ${giorni(a)} gg (${computabili(a)} comp.)` : ""}${modTag(a)}</small><em>${esc(altriAssenti(a))}</em>${a.mod ? `<em class="prima">${esc(primaTxt(a))}</em>` : ""}${a.luogo ? `<em>${esc(a.luogo)}</em>` : ""}${a.note ? `<em>${esc(a.note)}</em>` : ""}${info || capo ? `<em>${esc(info)}${capo}</em>` : ""}</span>
       </div>
       <div class="req-act">
         <button class="ghost" data-act="ok" data-id="${a.id}" data-v="no">${icon("x")}<span>Rifiuta</span></button>
@@ -398,11 +429,11 @@
         <input type="checkbox" class="sel" data-change="sel" value="${a.id}" ${S.sel.has(a.id) ? "checked" : ""} aria-label="Stampa nullaosta">
         <button class="chk" data-act="fatta" data-id="${a.id}" title="${a.fatta ? "Rimetti da fare" : "Segna come fatta"}" aria-pressed="${!!a.fatta}">${a.fatta ? "Fatta" : "Da fare"}</button>
         <span data-l="Nominativo"><b>${esc(fullName(p))}</b><small>${esc(ruolo(p))}${modTag(a)}</small></span>
-        <span data-l="Tipo">${esc(LIC[a.sub] || "") || `<select data-change="sub" data-id="${a.id}" aria-label="Tipo di licenza"><option value="">Scegli il tipo</option>${opts(LIC)}</select>`}</span>
+        <span data-l="Tipo">${esc(LIC[a.sub] || "") || `<select data-change="sub" data-id="${a.id}" aria-label="Tipo di licenza"><option value="">Scegli</option>${opts(LIC)}</select>`}</span>
         <span data-l="Luogo">${esc(a.luogo || "")}</span>
-        <span data-l="Dal">${dn(a.dal)}</span>
+        <span data-l="Dal">${dn(a.dal)}${daFare(a) && a.dal <= addDays(today(), 1) ? `<small class="urg">${a.dal < today() ? "già iniziata" : a.dal === today() ? "oggi" : "domani"}</small>` : ""}</span>
         <span data-l="Al">${dn(a.al)}</span>
-        <span data-l="Giorni">${giorni(a)}</span>
+        <span data-l="Giorni">${giorni(a)}<small>${computabili(a)} comp.</small></span>
         <span data-l="Cte di Gruppo">${a.cte ? stTag(a.cte, CTE[a.cte]) : ""}</span>
         <span data-l="Note">${esc(a.note || "")}</span>
         <span data-l="Iter">${iter.filter(Boolean).map((x) => `<small>${esc(x)}</small>`).join("")}</span>
@@ -419,7 +450,8 @@
       </div>
       ${l.length ? `<div class="lic-sel rise">
         <label><input type="checkbox" data-change="selAll" ${sel.length === l.length ? "checked" : ""}><span>Seleziona tutte (${l.length})</span></label>
-        <button class="ghost" data-act="stampa" ${sel.length ? "" : "disabled"}>${icon("printer")}<span>Stampa nullaosta (${sel.length})</span></button></div>
+        <button class="ghost" data-act="stampa" ${sel.length ? "" : "disabled"}>${icon("printer")}<span>Stampa nullaosta (${sel.length})</span></button>
+        <button class="ghost" data-act="fatteSel" ${sel.some(daFare) ? "" : "disabled"}>${icon("check")}<span>Segna fatte (${sel.filter(daFare).length})</span></button></div>
         <div class="lic-h"><span></span><span>Stato</span><span>Nominativo</span><span>Tipo</span><span>Luogo</span><span>Dal</span><span>Al</span><span>Giorni</span><span>Cte di Gruppo</span><span>Note</span><span>Iter</span></div>
         <div class="list">${l.map(row).join("")}</div>` : `<p class="empty rise" style="--d:1">${S.lq || S.lg || S.lt ? "Nessun risultato" : f === "done" ? "Nessuna licenza registrata" : "Nessuna licenza da registrare"}</p>`}`;
   }
@@ -469,9 +501,11 @@
       ${sel.map(nullaosta).join("")}</div>`);
   }
 
+  const TITOLO = document.title;
   function render(anim) {
     S.me = S.me && byId(S.me.id);
     app.classList.toggle("anim", !!anim);
+    document.title = TITOLO;
     if (!S.me) {
       nav.hidden = true;
       app.innerHTML = authView();
@@ -487,6 +521,8 @@
     if (staff) nav.innerHTML = navView(v, views);
     // badge sull'icona dell'app installata (dove supportato): richieste da approvare
     navigator.setAppBadge?.(canApprove(S.me) ? daApprovare().length : 0)?.catch(() => {});
+    // l'Aiutante lavora da PC: il numero si vede anche sulla scheda del browser
+    if (isAiut(S.me)) { const n = Store.tables.absences.filter((a) => licOk(a) && daFare(a)).length; document.title = (n ? `(${n}) ` : "") + TITOLO; }
     S.oraSig = oraSig();
   }
 
@@ -576,14 +612,25 @@
           <label><small>Dalle</small><input type="time" name="dalle" step="900"></label>
           <label><small>Alle</small><input type="time" name="alle" step="900"></label>
         </div>
+        <p class="avviso" role="status" hidden></p>
         <textarea name="note" rows="2" placeholder="Note"></textarea>
         ${ed && !isCmd(S.me) ? `<p class="cfi-sub">La modifica va approvata di nuovo da tutti.</p>` : ""}
         <button class="cta wide" type="submit"><span>${ed ? "Salva modifica" : "Salva"}</span><b>${icon("check")}</b></button>
       </form>`);
-    if (!ed) return;
     const f = $("#addForm");
+    if (!ed) return avvisa(f);
     ["tipo", "sub", "luogo", "prov", "dal", "al", "dalle", "alle", "note"].forEach((k) => { if (ed[k]) f.elements[k].value = ed[k]; });
     f.elements.al.min = ed.dal;
+    avvisa(f);
+  }
+
+  // chi è già impegnato nelle date scelte: avvisa, non blocca
+  function avvisa(f) {
+    const ids = new Set([...f.querySelectorAll("[name=p]")].filter((c) => c.type === "hidden" || c.checked).map((c) => c.value)), box = f.querySelector(".avviso");
+    const { dal, al, tipo: t } = f.elements, fine = t.value === "orario" || al.value < dal.value ? dal.value : al.value;
+    const l = dal.value ? inPeriodo(dal.value, fine, f.dataset.edit).filter((a) => ids.has(a.personId) && byId(a.personId)) : [];
+    box.hidden = !l.length;
+    box.textContent = "Già in quei giorni: " + l.slice(0, 4).map((a) => `${ids.size > 1 ? byId(a.personId).cognome + " " : ""}${tl(a)} ${range(a)}`).join(", ") + (l.length > 4 ? ` e altri ${l.length - 4}` : "");
   }
 
   // Etichetta del campo "Chi": primi 2 cognomi + contatore, "Tutti" se tutti
@@ -1249,7 +1296,7 @@
     inst: (t) => run(t, async () => { S.inst.prompt(); await S.inst.userChoice; S.inst = null; render(); }),
     noInst() { localStorage.setItem("sq_noinst", "1"); render(); },
     person: (t) => personSheet(t.dataset.id),
-    del: (t) => run(t, async () => {
+    del: (t) => sicuro(t, "eliminare") && run(t, async () => {
       // con la guardia se ne va anche il suo RCO (rif)
       await Store.mutate("absences", (l) => { for (let i = l.length; i--; ) if (l[i].id === t.dataset.id || l[i].rif === t.dataset.id) l.splice(i, 1); }, "elimina impegno");
       afterChange();
@@ -1266,7 +1313,7 @@
       afterChange();
       toast(v === "si" ? "Accettato" : "Rifiutato");
     }),
-    okAll: (t) => run(t, async () => {
+    okAll: (t) => sicuro(t, "approvare tutto") && run(t, async () => {
       const ids = new Set(daApprovare().map((a) => a.id));
       const n = await Store.mutate("absences", (l) => {
         const m = l.filter((a) => ids.has(a.id) && pend(a));
@@ -1291,6 +1338,18 @@
       }, "licenza registrata");
       render();
       toast(done ? "Licenza registrata" : "Rimessa da fare");
+    }),
+    fatteSel: (t) => run(t, async () => {
+      const l = licList().sel.filter(daFare), ids = new Set(l.map((a) => a.id)), senza = l.filter((a) => !a.sub), at = new Date().toISOString();
+      if (senza.length) throw new Error("Scegli prima il tipo di licenza: " + senza.map(nome).join(", "));
+      const n = await Store.mutate("absences", (x) => {
+        const m = x.filter((a) => ids.has(a.id) && licOk(a) && daFare(a));
+        m.forEach((a) => { a.fatta = true; a.fattaAt = at; });
+        return m.length;
+      }, `licenze registrate ×${ids.size}`);
+      ids.forEach((id) => S.sel.delete(id));
+      render();
+      toast(n === 1 ? "1 licenza registrata" : n + " licenze registrate");
     }),
     fn: (t) => run(t, async () => {
       const k = t.dataset.f;
@@ -1623,6 +1682,7 @@
     if (["lg", "lt", "ls"].includes(t.dataset.change)) { S[t.dataset.change] = t.value; render(); }
     if (t.closest(".chi")) chiSync(t.closest(".chi"));
     if (t.form?.id === "addForm" && ["dal", "sub", "tipo"].includes(t.name)) dateSync(t.form);
+    if (t.form?.id === "addForm") avvisa(t.form);
     if (t.form?.id === "cfiAddForm" && t.name === "dal") {
       const al = t.form.elements.al; al.min = t.value; if (al.value < t.value) al.value = t.value;
     }
@@ -1689,7 +1749,7 @@
     else if (S.me && Date.now() - S.last > 20000) refresh().catch(() => {});
   });
   // ad app aperta i dati si aggiornano da soli (GitHub risponde 304, senza consumare quota, se nulla è cambiato)
-  setInterval(() => { if (S.me && !document.hidden && Date.now() - S.last > 40000) refresh().catch(() => {}); ridisegna(); }, 45000);
+  setInterval(() => { if (S.me && (!document.hidden || isAiut(S.me)) && Date.now() - S.last > 40000) refresh().catch(() => {}); ridisegna(); }, 45000);
 
   function start() {
     S.me = byId(localStorage.getItem(KEY)) || null;
