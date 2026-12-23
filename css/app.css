@@ -485,7 +485,11 @@ option { background: #0b0d12; color: var(--ink); }
 .cfi-num small { font-size: 11px; color: var(--mute); }
 .avviso { margin: 0; padding: 10px 14px; border-radius: 14px; font-size: 13px; line-height: 1.4; color: #fbbf24; background: rgba(251, 191, 36, .1); overflow-wrap: anywhere; }
 .lic-r .urg { color: #fbbf24; }
-.icon-btn.sure, .cta.sure { background: var(--warn); color: var(--bg); }
+.ghost.sm { height: 40px; padding: 0 14px; font-size: 14px; flex: none; }
+.avvisi { margin-bottom: 26px; }
+.avvisi .row-t b { white-space: normal; }
+.pres .list { margin-top: 8px; }
+.icon-btn.sure, .cta.sure, .ghost.sure { background: var(--warn); color: var(--bg); }
 .cfi-sub { font-size: 12px; color: var(--mute); line-height: 1.35; margin-top: 8px; }
 .cfi-mode-t { font-size: 22px; font-weight: 600; letter-spacing: -.03em; color: #fbbf24; margin-top: 14px; }
 .cfi-checks { display: grid; gap: 8px; margin: 2px 0; }

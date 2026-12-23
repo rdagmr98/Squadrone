@@ -17,10 +17,13 @@ const capoDi = (p) => (p.admin && GRUPPI[p.capo] ? p.capo : null);
 const stato = (a) => (a.tipo === "licenza" && a.cmd === "si" ? (a.cte === "no" ? "no" : "si") : a.cmd || "attesa");
 const daCte = (a) => a.tipo === "licenza" && a.cmd === "si" && !a.cte;
 const pendFor = (p, a) => (!a.cmd && (isCmd(p) || (a.gruppo && !a.capo && a.gruppo === capoDi(p)))) || (p.fn === "cte" && daCte(a));
-const licOk = (a) => a.tipo === "licenza" && a.cmd === "si" && a.cte !== "no" && !a.fatta; // all'Aiutante già dopo il comandante
+const licOk = (a) => a.tipo === "licenza" && a.cmd === "si" && a.cte !== "no" && !a.fatta && a.avv?.t !== "ric"; // all'Aiutante già dopo il comandante
 const dm = (s) => `${s.slice(8, 10)}/${s.slice(5, 7)}`;
 const what = (a) => `${LIC[a.sub] || TIPI[a.tipo] || "Altro"} ${a.dal === a.al ? dm(a.dal) : `${dm(a.dal)}–${dm(a.al)}`}${a.dalle ? ` ${a.dalle}–${a.alle}` : ""}`;
 const esito = (a) => (stato(a) === "si" ? "Richiesta accettata" : stato(a) === "no" ? "Richiesta rifiutata" : "");
+
+// avv = avviso all'Aiutante su una licenza che aveva già ricevuto (js/app.js)
+const AVV = { ann: "Licenza annullata", mod: "Licenza modificata, in attesa di approvazione", ric: "Licenza richiamata", no: "Licenza rifiutata" };
 
 // → Map personId → [{ t, b }]
 export function notifiche(before, after, people) {
@@ -30,6 +33,11 @@ export function notifiche(before, after, people) {
   for (const a of after) {
     if (!byId.has(a.personId)) continue;
     const b = prev.get(a.id), chi = `${name(a.personId)} · ${what(a)}`;
+    if (a.avv && !a.avv.visto && a.avv.at !== b?.avv?.at) {
+      if (!licOk(a)) people.filter((p) => p.fn === "aiutante").forEach((p) => add(p.id, AVV[a.avv.t], chi));
+      // annullata o richiamata: chi l'aveva chiesta lo sa, nessuno deve riapprovare per questo
+      if (a.avv.t === "ann" || a.avv.t === "ric") { if (a.avv.by !== a.personId) add(a.personId, AVV[a.avv.t], `${what(a)} (da ${name(a.avv.by)})`); continue; }
+    }
     // mod = modificata dopo l'invio: chi deve decidere va riavvisato anche se l'aveva già in coda
     const nuova = !b || a.mod?.at !== b.mod?.at, by = (a.mod || a).by;
     for (const p of people) {

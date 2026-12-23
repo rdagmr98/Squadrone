@@ -21,7 +21,14 @@ assert.deepEqual(who([L], [{ ...L, cmd: "si" }]), { cte: ["Da approvare"], aiut:
 // Cte accetta: già accettata, niente; rifiuta: l'utente; registrata: niente
 const ok = { ...L, cmd: "si", cte: "si" };
 assert.deepEqual(who([{ ...L, cmd: "si" }], [ok]), {});
-assert.deepEqual(who([{ ...L, cmd: "si" }], [{ ...L, cmd: "si", cte: "no" }]), { u1: ["Richiesta rifiutata"] });
+assert.deepEqual(who([{ ...L, cmd: "si" }], [{ ...L, cmd: "si", cte: "no", avv: { t: "no", at: "t1", by: "cte" } }]), { aiut: ["Licenza rifiutata"], u1: ["Richiesta rifiutata"] });
+// già all'Aiutante: annullata, richiamata (niente «da approvare» a chi l'ha richiamata), riapprovata, avviso visto
+const av = (t, by) => ({ avv: { t, at: "t9", by } }), ric = { ...L, ...av("ric", "mubqvhx6r8lx4o") };
+assert.deepEqual(who([ok], [{ ...ok, cmd: "no", ...av("ann", "u1") }]), { aiut: ["Licenza annullata"] });
+assert.deepEqual(who([ok], [{ ...ok, cmd: "no", ...av("ann", "capo") }]), { aiut: ["Licenza annullata"], u1: ["Licenza annullata"] });
+assert.deepEqual(who([{ ...ok, fatta: true }], [ric]), { aiut: ["Licenza richiamata"], u1: ["Licenza richiamata"] });
+assert.deepEqual(who([ric], [{ ...L, cmd: "si" }]), { cte: ["Da approvare"], aiut: ["Licenza da registrare"], u1: ["Richiesta accettata"] });
+assert.deepEqual(who([ric], [{ ...ric, avv: { ...ric.avv, visto: true } }]), {});
 assert.deepEqual(who([ok], [{ ...ok, fatta: true }]), {});
 // rifiuto del comandante
 assert.deepEqual(who([L], [{ ...L, cmd: "no" }]), { u1: ["Richiesta rifiutata"] });
@@ -37,7 +44,7 @@ assert.deepEqual(who([], [G2, { id: "r2", personId: "u1", by: "u1", tipo: "rco",
 // modificata dopo l'accettazione: di nuovo a comandante e capo, poi Cte e Aiutante; ancora in coda: riavvisati lo stesso
 const M = { ...L, al: "2026-11-06", mod: { at: "t1", by: "u1", prima: {} } };
 const rifare = { mubqvhx6r8lx4o: ["Modifica da approvare"], capo: ["Modifica da approvare"] };
-assert.deepEqual(who([{ ...ok, fatta: true }], [M]), rifare);
+assert.deepEqual(who([{ ...ok, fatta: true }], [{ ...M, ...av("mod", "u1") }]), { ...rifare, aiut: ["Licenza modificata, in attesa di approvazione"] });
 assert.deepEqual(who([L], [M]), rifare);
 assert.deepEqual(who([M], [{ ...M, capo: "si" }]), {});
 assert.deepEqual(who([M], [{ ...M, cmd: "si" }]), { cte: ["Modifica da approvare"], aiut: ["Licenza modificata da registrare"], u1: ["Richiesta accettata"] });

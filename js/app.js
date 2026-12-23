@@ -52,7 +52,7 @@
   const tl = (a) => LIC[a.sub] || tipo(a).l;
   // i rifiutati (dal comandante o, per le licenze, dal Cte di Gruppo) non contano come assenza, ma restano visibili in "Prossimi" a chi li ha chiesti
   const actsOn = (pid, d) => Store.tables.absences.filter((a) => a.personId === pid && a.cmd !== "no" && a.cte !== "no" && a.dal <= d && d <= a.al);
-  const upcoming = (pid) => Store.tables.absences.filter((a) => a.personId === pid && a.al >= today()).sort((a, b) => a.dal.localeCompare(b.dal));
+  const upcoming = (pid) => Store.tables.absences.filter((a) => a.personId === pid && a.al >= today() && a.avv?.t !== "ann").sort((a, b) => a.dal.localeCompare(b.dal));
   // impegni non rifiutati di una persona che toccano il periodo (id = impegno in modifica: lui e il suo RCO non contano)
   const inPeriodo = (dal, al, id) => Store.tables.absences.filter((a) => a.id !== id && !(id && a.rif === id) && a.cmd !== "no" && a.cte !== "no" && a.dal <= al && dal <= a.al);
   const hm = () => { const n = new Date(); return `${pad(n.getHours())}:${pad(n.getMinutes())}`; };
@@ -78,6 +78,7 @@
   // a che punto è l'impegno, detto a chi l'ha chiesto (il parere del capo resta al comandante)
   const passo = (a) => {
     const s = stato(a);
+    if (richiamata(a)) return `Richiamata dal ${a.cmd ? "Cte di Gruppo" : "Comandante"}, di nuovo da decidere`;
     if (s === "attesa") return !a.gruppo ? "Ora al Comandante" : a.capo ? "Vista dal capo, ora al Comandante" : "Ora al capo e al Comandante";
     if (a.tipo !== "licenza") return "";
     if (s === "no") return a.cmd === "si" ? "Rifiutata dal Cte di Gruppo" : "Rifiutata dal Comandante";
@@ -90,7 +91,23 @@
   const pend = (a) => !!byId(a.personId) && ((!a.cmd && (isCmd(S.me) || (a.gruppo && !a.capo && a.gruppo === capoDi(S.me)))) || (isCte(S.me) && daCte(a)));
   const daApprovare = () => Store.tables.absences.filter(pend);
   const qKey = (a) => (a.cmd === "si" ? "cte" : isCmd(S.me) ? "cmd" : "capo");
-  const decide = (a, v) => { const k = qKey(a); a[k] = v; a[k + "At"] = new Date().toISOString(); };
+  // avv = avviso all'Aiutante Maggiore su una licenza che aveva già ricevuto: { t, at, by, fatta: già registrata, visto }
+  // t: ann = annullata (resta con cmd "no" finché non la vede, poi si elimina) · mod = modificata · ric = richiamata da un comandante · no = rifiutata dopo
+  const avviso = (a, t, at) => {
+    const aperto = a.avv && !a.avv.visto;
+    if (a.tipo !== "licenza" && !a.avv || !(aperto || (stato(a) !== "no" && (a.cmd === "si" || a.avv)))) return {};
+    return { avv: { t, at, by: S.me.id, ...((a.fatta || (aperto && a.avv.fatta)) && { fatta: true }) } };
+  };
+  const avvisi = () => Store.tables.absences.filter((a) => a.avv && !a.avv.visto && byId(a.personId)).sort((a, b) => b.avv.at.localeCompare(a.avv.at));
+  const richiamata = (a) => a.avv?.t === "ric" && stato(a) !== "no";
+  // il comandante richiama ciò che ha approvato lui, il Cte di Gruppo ciò che ha approvato lui (se non ha ancora deciso ce l'ha già in coda)
+  const canRic = (a) => licOk(a) && a.cte !== "no" && (isCmd(S.me) || (isCte(S.me) && a.cte === "si"));
+  const decide = (a, v) => {
+    const k = qKey(a), at = new Date().toISOString();
+    if (v === "no" && k !== "capo") Object.assign(a, avviso(a, "no", at));
+    else if (k !== "capo" && richiamata(a)) delete a.avv;
+    a[k] = v; a[k + "At"] = at;
+  };
   // impegno modificato dopo l'invio: mod = { at, by, prima }, prima = ultima versione decisa dal comandante (o la prima inviata)
   const modTag = (a) => (a.mod ? stTag("mod", "Modificata") : "");
   const primaTxt = (a) => (a.mod ? "Prima: " + [tl(a.mod.prima), range(a.mod.prima), a.mod.prima.luogo, a.mod.prima.note].filter(Boolean).join(" · ") : "");
@@ -98,7 +115,7 @@
   const canDel = (a) => isAdmin(S.me) || a.personId === S.me.id;
   const dt = (s) => (s ? new Date(s).toLocaleString("it-IT", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "");
   // all'Aiutante appena approvata dal comandante; il parere del Cte di Gruppo è mostrato a parte
-  const licOk = (a) => a.tipo === "licenza" && a.cmd === "si" && byId(a.personId);
+  const licOk = (a) => a.tipo === "licenza" && a.cmd === "si" && !richiamata(a) && byId(a.personId);
   const daFare = (a) => !a.fatta && a.cte !== "no";
   const giorni = (a) => Math.round((parse(a.al) - parse(a.dal)) / 864e5) + 1;
   // computabili = giorni lavorativi: esclusi sabato, domenica, festivi nazionali, Pasquetta e Santa Rosa (4/9, patrono di Viterbo)
@@ -379,7 +396,7 @@
     return `<div class="req${a.mod ? " mod" : ""} rise" style="--d:${Math.min(i, 8) + 1};--c:${t.c}">
       <div class="row">
         <span class="tag">${icon(t.i)}</span>
-        <span class="row-t"><b>${esc(fullName(p))}</b><small>${tl(a)} · ${range(a)}${a.tipo === "licenza" ? ` · ${giorni(a)} gg (${computabili(a)} comp.)` : ""}${modTag(a)}</small><em>${esc(altriAssenti(a))}</em>${a.mod ? `<em class="prima">${esc(primaTxt(a))}</em>` : ""}${a.luogo ? `<em>${esc(a.luogo)}</em>` : ""}${a.note ? `<em>${esc(a.note)}</em>` : ""}${info || capo ? `<em>${esc(info)}${capo}</em>` : ""}</span>
+        <span class="row-t"><b>${esc(fullName(p))}</b><small>${tl(a)} · ${range(a)}${a.tipo === "licenza" ? ` · ${giorni(a)} gg (${computabili(a)} comp.)` : ""}${modTag(a)}${richiamata(a) ? stTag("mod", "Richiamata") : ""}</small><em>${esc(altriAssenti(a))}</em>${a.mod ? `<em class="prima">${esc(primaTxt(a))}</em>` : ""}${a.luogo ? `<em>${esc(a.luogo)}</em>` : ""}${a.note ? `<em>${esc(a.note)}</em>` : ""}${info || capo ? `<em>${esc(info)}${capo}</em>` : ""}</span>
       </div>
       <div class="req-act">
         <button class="ghost" data-act="ok" data-id="${a.id}" data-v="no">${icon("x")}<span>Rifiuta</span></button>
@@ -389,10 +406,15 @@
   }
 
   function richiesteView() {
-    const l = daApprovare().sort((a, b) => a.dal.localeCompare(b.dal));
+    const l = daApprovare().sort((a, b) => a.dal.localeCompare(b.dal)), n = l.filter((a) => !richiamata(a)).length;
+    const inv = Store.tables.absences.filter((a) => a.al >= today() && canRic(a)).sort((a, b) => a.dal.localeCompare(b.dal));
     return `<h2 class="sec rise">Da approvare<b>${l.length}</b></h2>` +
-      (l.length ? `<button class="cta wide rise" data-act="okAll"><span>Approva tutto (${l.length})</span><b>${icon("check")}</b></button>
-        <div class="list">${l.map(reqRow).join("")}</div>` : `<p class="empty rise" style="--d:1">Nessuna richiesta in attesa</p>`);
+      (l.length ? `${n ? `<button class="cta wide rise" data-act="okAll"><span>Approva tutto (${n})</span><b>${icon("check")}</b></button>` : ""}
+        <div class="list">${l.map(reqRow).join("")}</div>` : `<p class="empty rise" style="--d:1">Nessuna richiesta in attesa</p>`) +
+      (inv.length ? `<details class="pres rise" style="--d:3"><summary>Già all'Aiutante Maggiore<b>${inv.length}</b></summary>
+        <div class="list">${inv.map((a) => `<div class="row" style="--c:${tipo(a).c}"><span class="tag">${icon(tipo(a).i)}</span>
+          <span class="row-t"><b>${esc(nome(a))}</b><small>${tl(a)} · ${range(a)}</small><em>${a.fatta ? "Già registrata" : "Da registrare"}</em></span>
+          <button class="ghost sm" data-act="richiama" data-id="${a.id}"><span>Richiama</span></button></div>`).join("")}</div></details>` : "");
   }
 
   // Aiutante Maggiore (desktop 16:9): licenze approvate dal comandante, da registrare; "fatta" = già lavorata
@@ -419,6 +441,18 @@
   };
   const opts = (o, v) => Object.entries(o).map(([k, l]) => `<option value="${k}" ${k === v ? "selected" : ""}>${esc(Array.isArray(l) ? l[0] : l)}</option>`).join("");
 
+  // annullate, modificate, richiamate: restano in cima finché l'Aiutante non conferma
+  const AVV = { ann: ["x", "Annullata", "va tolta"], mod: ["note-pencil", "Modificata", "va corretta"], ric: ["arrows-clockwise", "Richiamata", "tienila in sospeso"], no: ["x", "Rifiutata", "va tolta"] };
+  function avvisiView() {
+    const l = avvisi();
+    return l.length ? `<h2 class="sec rise">Avvisi<b>${l.length}</b></h2><div class="list avvisi">${l.map((a) => {
+      const [ic, t, fare] = AVV[a.avv.t], by = byId(a.avv.by), pend = a.avv.t === "mod" && !a.cmd ? "In attesa di nuova approvazione" : "";
+      return `<div class="row rise" style="--c:#fbbf24"><span class="tag">${icon(ic)}</span>
+        <span class="row-t"><b>${esc(nome(a))} · ${tl(a)} · ${range(a)}</b><small>${t}${by ? " da " + esc(fullName(by)) : ""} · ${dt(a.avv.at)}</small>${a.avv.t === "mod" ? `<em>${esc(primaTxt(a))}</em>` : ""}${a.avv.fatta || pend ? `<em>${[a.avv.fatta && "L'avevi già registrata: " + fare, pend].filter(Boolean).join(" · ")}</em>` : ""}</span>
+        <button class="ghost sm" data-act="visto" data-id="${a.id}" data-at="${a.avv.at}">${icon("check")}<span>Ho visto</span></button></div>`;
+    }).join("")}</div>` : "";
+  }
+
   function licenzeView() {
     const { all, l, sel } = licList(), todo = all.filter(daFare).length, fatte = all.filter((a) => a.fatta).length, f = S.lic;
     const row = (a, i) => {
@@ -439,7 +473,7 @@
         <span data-l="Iter">${iter.filter(Boolean).map((x) => `<small>${esc(x)}</small>`).join("")}</span>
       </div>`;
     };
-    return `<h2 class="sec rise">Licenze<b>${todo}</b></h2>
+    return avvisiView() + `<h2 class="sec rise">Licenze<b>${todo}</b></h2>
       <div class="seg grp lic-f rise">${[["todo", `Da fare ${todo}`], ["done", `Fatte ${fatte}`], ["all", `Tutte ${all.length}`]].map(([k, t]) =>
         `<button data-act="lic" data-f="${k}" class="${f === k ? "on" : ""}">${t}</button>`).join("")}</div>
       <div class="lic-tools rise">
@@ -522,7 +556,7 @@
     // badge sull'icona dell'app installata (dove supportato): richieste da approvare
     navigator.setAppBadge?.(canApprove(S.me) ? daApprovare().length : 0)?.catch(() => {});
     // l'Aiutante lavora da PC: il numero si vede anche sulla scheda del browser
-    if (isAiut(S.me)) { const n = Store.tables.absences.filter((a) => licOk(a) && daFare(a)).length; document.title = (n ? `(${n}) ` : "") + TITOLO; }
+    if (isAiut(S.me)) { const n = Store.tables.absences.filter((a) => licOk(a) && daFare(a)).length + avvisi().length; document.title = (n ? `(${n}) ` : "") + TITOLO; }
     S.oraSig = oraSig();
   }
 
@@ -1173,11 +1207,11 @@
     const at = new Date().toISOString(), rcoId = uid(), cmd = isCmd(S.me) && { cmd: "si" };
     const cambia = (a, nuovo) => {
       const mod = { at, by: S.me.id, prima: a.mod && !a.cmd ? a.mod.prima : campi(a) };
-      return { id: a.id, personId: a.personId, by: a.by, at: a.at, ...(a.gruppo && { gruppo: a.gruppo }), ...(a.rif && { rif: a.rif }), note: "", ...campi(nuovo), ...cmd, mod };
+      return { id: a.id, personId: a.personId, by: a.by, at: a.at, ...(a.gruppo && { gruppo: a.gruppo }), ...(a.rif && { rif: a.rif }), note: "", ...campi(nuovo), ...cmd, mod, ...avviso(a, "mod", at) };
     };
     await Store.mutate("absences", (l) => {
       const i = l.findIndex((x) => x.id === id), a = l[i];
-      if (!a || !canDel(a)) throw new Error("Impegno non trovato");
+      if (!a || !canDel(a) || a.avv?.t === "ann") throw new Error("Impegno non trovato");
       if (CAMPI.every((k) => (a[k] || "") === (r[k] || ""))) throw new Error("Nessuna modifica");
       l[i] = cambia(a, r);
       // l'RCO segue la guardia: si sposta, nasce o sparisce con lei
@@ -1297,8 +1331,12 @@
     noInst() { localStorage.setItem("sq_noinst", "1"); render(); },
     person: (t) => personSheet(t.dataset.id),
     del: (t) => sicuro(t, "eliminare") && run(t, async () => {
+      const at = new Date().toISOString();
       // con la guardia se ne va anche il suo RCO (rif)
-      await Store.mutate("absences", (l) => { for (let i = l.length; i--; ) if (l[i].id === t.dataset.id || l[i].rif === t.dataset.id) l.splice(i, 1); }, "elimina impegno");
+      await Store.mutate("absences", (l) => { for (let i = l.length; i--; ) if (l[i].id === t.dataset.id || l[i].rif === t.dataset.id) {
+          const avv = Store.tables.personnel.some(isAiut) ? avviso(l[i], "ann", at) : {};
+          avv.avv ? Object.assign(l[i], { cmd: "no" }, avv) : l.splice(i, 1);
+        } }, "elimina impegno");
       afterChange();
     }),
     ok: (t) => run(t, async () => {
@@ -1314,15 +1352,35 @@
       toast(v === "si" ? "Accettato" : "Rifiutato");
     }),
     okAll: (t) => sicuro(t, "approvare tutto") && run(t, async () => {
-      const ids = new Set(daApprovare().map((a) => a.id));
+      const ids = new Set(daApprovare().filter((a) => !richiamata(a)).map((a) => a.id));
       const n = await Store.mutate("absences", (l) => {
-        const m = l.filter((a) => ids.has(a.id) && pend(a));
+        const m = l.filter((a) => ids.has(a.id) && pend(a) && !richiamata(a));
         if (!m.length) throw new Error("Niente da approvare");
         m.forEach((a) => decide(a, "si"));
         return m.length;
       }, `approva tutto ×${ids.size}`);
       afterChange();
       toast(n + (n === 1 ? " approvata" : " approvate"));
+    }),
+    // torna in coda a chi richiama; l'Aiutante non la vede più tra quelle da fare e riceve l'avviso
+    richiama: (t) => sicuro(t, "richiamare") && run(t, async () => {
+      const at = new Date().toISOString(), ks = isCmd(S.me) ? ["cmd", "cmdAt", "cte", "cteAt"] : ["cte", "cteAt"];
+      await Store.mutate("absences", (l) => {
+        const a = l.find((x) => x.id === t.dataset.id);
+        if (!a || !canRic(a)) throw new Error("Licenza non più richiamabile");
+        Object.assign(a, avviso(a, "ric", at));
+        [...ks, "fatta", "fattaAt", "mod"].forEach((k) => delete a[k]);
+      }, "licenza richiamata");
+      afterChange();
+      toast("Richiamata: è di nuovo da approvare");
+    }),
+    visto: (t) => run(t, async () => {
+      await Store.mutate("absences", (l) => {
+        const i = l.findIndex((x) => x.id === t.dataset.id), a = l[i];
+        if (!a?.avv || a.avv.at !== t.dataset.at) throw new Error("Avviso cambiato, rileggilo");
+        a.avv.t === "ann" ? l.splice(i, 1) : (a.avv.visto = true);
+      }, "avviso visto");
+      render();
     }),
     lic(t) { S.lic = t.dataset.f; render(); },
     stampa: () => { $("#na")?.remove(); naOpen(); },
@@ -1333,7 +1391,7 @@
         const a = l.find((x) => x.id === t.dataset.id);
         if (!a || !licOk(a)) throw new Error("Licenza non trovata");
         if (!a.fatta && !a.sub) throw new Error("Scegli prima il tipo di licenza");
-        if (a.fatta) { delete a.fatta; delete a.fattaAt; } else { a.fatta = true; a.fattaAt = new Date().toISOString(); }
+        if (a.fatta) { delete a.fatta; delete a.fattaAt; } else { a.fatta = true; a.fattaAt = new Date().toISOString(); if (a.avv) a.avv.visto = true; }
         return !!a.fatta;
       }, "licenza registrata");
       render();
@@ -1344,7 +1402,7 @@
       if (senza.length) throw new Error("Scegli prima il tipo di licenza: " + senza.map(nome).join(", "));
       const n = await Store.mutate("absences", (x) => {
         const m = x.filter((a) => ids.has(a.id) && licOk(a) && daFare(a));
-        m.forEach((a) => { a.fatta = true; a.fattaAt = at; });
+        m.forEach((a) => { a.fatta = true; a.fattaAt = at; if (a.avv) a.avv.visto = true; });
         return m.length;
       }, `licenze registrate ×${ids.size}`);
       ids.forEach((id) => S.sel.delete(id));
