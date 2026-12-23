@@ -143,11 +143,6 @@
     const bits = await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt: te.encode(salt), iterations: 100000 }, key, 256);
     return Array.from(new Uint8Array(bits), (b) => b.toString(16).padStart(2, "0")).join("");
   }
-  // users.json si legge col token del JS pubblicato: password corte o uguali al nome cadono offline.
-  function checkPw(pw, nome, cognome) {
-    if (pw.length < 6) throw new Error("La password deve avere almeno 6 caratteri");
-    if ([nome, cognome, "123456", "password", "qwerty"].some((x) => norm(x) === norm(pw))) throw new Error("Password troppo facile da indovinare");
-  }
 
   /* ---------- ui primitives ---------- */
 
@@ -403,7 +398,7 @@
         <input type="checkbox" class="sel" data-change="sel" value="${a.id}" ${S.sel.has(a.id) ? "checked" : ""} aria-label="Stampa nullaosta">
         <button class="chk" data-act="fatta" data-id="${a.id}" title="${a.fatta ? "Rimetti da fare" : "Segna come fatta"}" aria-pressed="${!!a.fatta}">${a.fatta ? "Fatta" : "Da fare"}</button>
         <span data-l="Nominativo"><b>${esc(fullName(p))}</b><small>${esc(ruolo(p))}${modTag(a)}</small></span>
-        <span data-l="Tipo">${esc(LIC[a.sub] || "")}</span>
+        <span data-l="Tipo">${esc(LIC[a.sub] || "") || `<select data-change="sub" data-id="${a.id}" aria-label="Tipo di licenza"><option value="">Scegli il tipo</option>${opts(LIC)}</select>`}</span>
         <span data-l="Luogo">${esc(a.luogo || "")}</span>
         <span data-l="Dal">${dn(a.dal)}</span>
         <span data-l="Al">${dn(a.al)}</span>
@@ -569,7 +564,7 @@
         <div class="tipi">${Object.entries(TIPI).filter(([k]) => k !== "rco").map(([k, t]) =>
           `<label class="tipo" style="--c:${t.c}"><input type="radio" name="tipo" value="${k}">${icon(t.i)}<span>${t.l}</span></label>`).join("")}</div>
         <div class="lic">
-          <select name="sub" aria-label="Tipo di licenza" required><option value="">Tipo di licenza</option>${Object.entries(LIC).map(([k, l]) => `<option value="${k}">${l}</option>`).join("")}</select>
+          <select name="sub" aria-label="Tipo di licenza" required><option value="">${isCmd(S.me) ? "Tipo: sceglie l'Aiutante" : "Tipo di licenza"}</option>${Object.entries(LIC).map(([k, l]) => `<option value="${k}">${l}</option>`).join("")}</select>
           <div class="loc"><input name="luogo" placeholder="Destinazione" autocapitalize="words" enterkeyhint="next">
             <input name="prov" placeholder="Prov." aria-label="Provincia" maxlength="2" autocapitalize="characters" enterkeyhint="next"></div>
         </div>
@@ -1088,7 +1083,6 @@
     if (f.dataset.mode === "reg") {
       const gruppo = f.elements.gruppo.value;
       if (!gruppo) throw new Error("Scegli il gruppo");
-      checkPw(pw, nome, cognome);
       const salt = uid(), h = await hash(pw, salt);
       const id = uid(), createdAt = new Date().toISOString();
       const p = await Store.mutate("personnel", (l) => {
@@ -1104,7 +1098,6 @@
     if (!p) throw new Error("Non registrato");
     if (!p.hash) {
       // ponytail: primo accesso o password azzerata dal comando → la password digitata diventa quella nuova
-      checkPw(pw, nome, cognome);
       const salt = uid(), h = await hash(pw, salt);
       await editPerson(p.id, (x) => { x.salt = salt; x.hash = h; }, `password ${cognome} ${nome}`, true);
       toast("Password impostata");
@@ -1118,7 +1111,6 @@
     const me = S.me, old = f.elements.old?.value, pw = f.elements.pw.value;
     if (!pw || (me.hash && !old)) throw new Error("Compila tutti i campi");
     if (me.hash && (await hash(old, me.salt)) !== me.hash) throw new Error("Password attuale errata");
-    checkPw(pw, me.nome, me.cognome);
     const salt = uid(), h = await hash(pw, salt);
     await editPerson(me.id, (x) => { x.salt = salt; x.hash = h; }, `password ${me.cognome} ${me.nome}`, true);
     closeSheet();
@@ -1157,7 +1149,7 @@
     const al = orario || f.elements.al.value < dal ? dal : f.elements.al.value;
     if (!ids.length) { f.querySelector(".chi")?.classList.add("open"); throw new Error("Scegli chi"); }
     if (!t) throw new Error("Scegli il tipo");
-    if (lic && !sub) throw new Error("Scegli il tipo di licenza");
+    if (lic && !sub && !isCmd(S.me)) throw new Error("Scegli il tipo di licenza");
     if (lic && !(luogo && /^[A-Z]{2}$/.test(prov))) throw new Error("Scrivi destinazione e provincia (sigla, es. VT)");
     if (!dal) throw new Error("Scegli la data");
     if (lic && MEDICA.includes(sub) && dal > addDays(today(), 1)) throw new Error("Riposo medico e convalescenza: al massimo dal giorno dopo");
@@ -1182,7 +1174,7 @@
         return [{ id, personId: pid, ...r }, ...(t === "guardia" ? [{ id: uid(), personId: pid, tipo: "rco", dal: g, al: g, note: "", by: r.by, at: r.at, rif: id, ...(r.cmd && { cmd: "si" }) }] : [])];
     });
     // conferma attesa: chi inserisce spesso chiude subito l'app, e se fallisce il modulo resta compilato
-    await Store.mutate("absences", (l) => { l.push(...nuovi); },`${lic ? LIC[sub] : TIPI[t].l} ${dal}${al !== dal ? "→" + al : ""}${orario ? ` ${dalle}-${alle}` : ""} ×${ids.length}`, true);
+    await Store.mutate("absences", (l) => { l.push(...nuovi); },`${(lic && LIC[sub]) || TIPI[t].l} ${dal}${al !== dal ? "→" + al : ""}${orario ? ` ${dalle}-${alle}` : ""} ×${ids.length}`, true);
     const back = S.back;
     render();
     back ? back() : closeSheet();
@@ -1239,7 +1231,7 @@
       i.type = i.type === "password" ? "text" : "password";
       t.innerHTML = icon(i.type === "password" ? "eye" : "eye-slash");
     },
-    view(t) { S.view = t.dataset.v; render(true); scrollTo(0, 0); document.body.scrollTop = 0; },
+    view(t) { S.view = t.dataset.v; render(true); scrollTo(0, 0); $("#scroll").scrollTop = 0; },
     day(t) { S.day = addDays(S.day, +t.dataset.n); render(true); },
     today() { S.day = today(); render(true); },
     filtro(t) { S.grp = t.dataset.g; render(true); },
@@ -1293,6 +1285,7 @@
       const done = await Store.mutate("absences", (l) => {
         const a = l.find((x) => x.id === t.dataset.id);
         if (!a || !licOk(a)) throw new Error("Licenza non trovata");
+        if (!a.fatta && !a.sub) throw new Error("Scegli prima il tipo di licenza");
         if (a.fatta) { delete a.fatta; delete a.fattaAt; } else { a.fatta = true; a.fattaAt = new Date().toISOString(); }
         return !!a.fatta;
       }, "licenza registrata");
@@ -1616,6 +1609,16 @@
     });
     if (t.dataset.change === "all") t.form.querySelectorAll("[name=p]").forEach((c) => (c.checked = t.checked));
     if (t.dataset.change === "sel") { S.sel[t.checked ? "add" : "delete"](t.value); render(); }
+    // licenza inserita dal comandante senza tipo: lo sceglie l'Aiutante Maggiore
+    if (t.dataset.change === "sub" && t.value) run(null, async () => {
+      await Store.mutate("absences", (l) => {
+        const a = l.find((x) => x.id === t.dataset.id);
+        if (!a || !licOk(a)) throw new Error("Licenza non trovata");
+        a.sub = t.value;
+      }, "tipo " + LIC[t.value], true);
+      render();
+      toast(LIC[t.value]);
+    });
     if (t.dataset.change === "selAll") { licList().l.forEach((a) => S.sel[t.checked ? "add" : "delete"](a.id)); render(); }
     if (["lg", "lt", "ls"].includes(t.dataset.change)) { S[t.dataset.change] = t.value; render(); }
     if (t.closest(".chi")) chiSync(t.closest(".chi"));

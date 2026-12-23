@@ -569,17 +569,20 @@ body:has(#na) { overflow: hidden; }
 }
 
 /* Samsung Internet disegna la sua barra su ogni contenitore che scorre e ignora scrollbar-width e ::-webkit-scrollbar:
-   chi scorre è 32px più largo del suo riquadro, così la barra cade fuori vista. iOS escluso: lì basta scrollbar-width. */
+   chi scorre è 32px più largo del suo riquadro, così la barra cade fuori vista. iOS escluso: lì basta scrollbar-width.
+   Il riquadro deve tagliare (clip) e stare dentro lo schermo: se sporge body, o un elemento fixed, Samsung allarga il viewport
+   e il foglio e la barra di navigazione escono a destra e in basso. */
 @supports not (-webkit-touch-callout: none) {
   @media screen and (pointer: coarse) {
     html { height: 100%; overflow: hidden; }
-    body { width: calc(100% + 32px); height: 100dvh; padding-right: 32px; overflow-y: auto; overscroll-behavior: none; }
+    body { position: fixed; inset: 0; min-height: 0; overflow: clip; }
+    #scroll { width: calc(100% + 32px); height: 100%; padding-right: 32px; overflow: hidden auto; overscroll-behavior: none; }
+    body:has(dialog[open]) #scroll { overflow: hidden; }
     #sheet { overflow: clip; }
     #sheet[open] { display: flex; flex-direction: column; }
     .grab { flex: none; }
     .sheet-body { width: calc(100% + 32px); min-height: 0; padding-right: 48px; overflow: hidden auto; overscroll-behavior: contain; }
     .chi-pane { overflow: clip; }
     .chi-list { width: calc(100% + 32px); padding-right: 32px; }
-    #na { right: -32px; padding-right: 48px; }
   }
 }
